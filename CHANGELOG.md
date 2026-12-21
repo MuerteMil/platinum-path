@@ -1,5 +1,95 @@
 # Changelog
 
+## 2.1.0
+
+A second full review, this time from a completionist's chair: which 100% to go for next, a celebration you cannot miss, and platinums that are numbered, dated and easy to share.
+
+### New
+- **Next platinum** (top of the sidebar): suggests which 100% to go for, sorted by *Closest*, *Shortest*, *Easiest* or *A challenge*, and says why (achievements left, hours left on HowLongToBeat, the hardest one still locked, missable ones, whether you are on it). It weighs what is *left*, not the whole game. Games "On hold" are not suggested.
+- **Yearly goal with a pace**: where you will end the year at this rate, how many more it takes and in how many days. Also the next milestone (10, 25, 50, 75, 100…).
+- **Lost 100%**: games you finished that got new achievements later are marked "Was 100%" until you get them back, on the card, in the sheet and in *Next platinum*. Getting one back is celebrated as such.
+- **Numbered platinums**: "Platinum no. 67" and its date on the card, the sheet, the showcase and the list.
+- **New celebration**: number, hours, days and rarest achievement; rate the game, place it in the year's tier list and save an image without leaving it.
+- **Share one platinum** as a 1200×630 image, from the celebration or the game sheet.
+- **Records and milestones** in Statistics: hardest, fastest, longest, most achievements, and which game was your no. 1, 10, 25, 50…
+- **How to get it**: each achievement has a button to look it up in Steam guides, YouTube or the web.
+- **Hidden achievements on request**: "Show what it asks for (spoiler)", when Steam provides the text.
+- **Possibly broken achievements**: a warning when something you still need is held by 0.0% of players.
+- **Notices name the achievement** and its rarity, and clicking one opens that game's sheet.
+
+### Changed
+- **Each view has its own order**: platinums by date, "Almost 100%" by what is left, "Not completed" by progress. The new order "100% date" is available everywhere.
+- **Platinums → List** shows number and completion date instead of columns that were always 100%, and its totals show average hours per platinum.
+- **Next target**: missable achievements first; those tagged "bugged", or that nobody has, last. Card and sheet use the same rule.
+- Finishing a game clears its status ("In progress", "100% goal", "On hold").
+- Empty views say what will appear in them. Proper singulars and plurals.
+
+### Fixed
+- **Celebrations were lost** when the last achievement arrived while closing the game or opening its sheet, and closed on their own after 9 seconds even with the window hidden. They now wait until you see them, even after a restart.
+- Header controls overlapped in Platinums → List, and in some views on windows around 1280 px.
+- The count of missable achievements in "Now playing" disappeared after opening a sheet.
+- Any 400 error from Steam mentioning "stats" was read as "this game has no achievements" and wiped its progress on screen.
+- The 100% date and "days taken" could come from achievements that do not count or from a later DLC; the showcase's rarest achievement could be one you never got.
+- Leaving an achievement out and then back in no longer leaves a false completion date.
+- The longest streak broke on the days the clocks change. One huge day no longer flattens the activity heatmap.
+- Search ignores accents ("pokemon" finds "Pokémon").
+- Recap and Statistics count achievements the same way.
+- The showcase image is no longer cut off with very large collections.
+- "Last sync: never" after adding your first games.
+- Backups from 1.x import the button colour mode as the 2.0 update did.
+
+## 2.0.0
+
+A redesign built on a full review of 1.7: clearer navigation, text that is always readable, a game sheet that saves itself, and faster ways to get around.
+
+### New
+- **Command palette** (Ctrl+K, or the ⌘ button in the header): type to open any game's sheet, jump to any view or collection, or run an action (sync, add games, settings sections, backup, grid/list…). Fully keyboard driven.
+- **Keyboard shortcuts**: Ctrl+K palette, Ctrl+F or / search, Ctrl+N add games, F5 sync, Ctrl+, settings, Ctrl +/−/0 interface size, ? shortcuts list (also in ⋯ → Keyboard shortcuts).
+- **Automatic backups**: a copy of the whole library every day (never with the API key), in a folder you choose (a OneDrive/Dropbox/Syncthing folder keeps a copy off the computer). The newest 10 are kept (3–60). "Back up now" and "Open folder" in Settings → Data & backups. "Import backup" opens that folder. Only files the app wrote are ever deleted.
+- **Next target on every card**: the most common achievement still locked (usually the easiest), with its %, on the card itself. Spoiler achievements show as "Hidden achievement".
+- **Tier list share formats**: "Save as image" can now export 16:9 (1920×1080) and square (1080×1080) images, scaled to fit, besides the tall image.
+- **Interface size** (Settings → Look, 80–150 %), for Steam Deck and small or 4K screens.
+- **Reduce transparency** (Settings → Look): solid panels and no background art. It also turns on by itself when the system asks for reduced transparency.
+
+### Changed
+- **Navigation, reorganised.** The sidebar now has counts and three clear groups: *Library* (All, Not completed, Almost 100%, Platinums), *My statuses* (In progress, 100% goal, On hold) and *Explore* (Statistics). "Pending" is now "Not completed" and "Possible 100%" is now "100% goal", so they no longer sound like "Almost 100%".
+- **Platinums** brings together the 100% games: *List*, *Showcase* and *Tier list* as tabs at the top. "By year" is now the year filter of the list ("All years" or one year). **Statistics** has two tabs: *Overview* and *Recap*. The tab you used last is remembered.
+- **Buttons keep your colour.** New default colour mode in Glass, *Game ambience, fixed buttons*: the game's art tints the background, edges, bars and glows, while buttons and the open view keep your colour. "Everything in the game's colours" (1.7) and "Fixed" are still there. Libraries from 1.x move to the new mode; a fixed colour stays fixed.
+- **Readable text on every colour.** Text on buttons is now white or near-black, whichever reaches WCAG AA (4.5:1) on that colour: gold, green, cyan and orange now get dark text (white was 1.9–2.8:1). Settings shows the contrast of your colour. Small labels are a bit larger (nothing below 11 px) and lighter grey labels in Glass are brighter (about 7:1).
+- **The game sheet saves itself.** "My data" saves a moment after each change ("Saved ✓" next to the tab); there is no Save or Close button any more (✕ or Esc). "Remove from library" moved to the end of "My data", in its own area.
+- **Icons drawn for the app** replace emoji in the sidebar, header, cards, menus and sheet, so they look the same on Windows, KDE, GNOME and Steam Deck. Your achievement tags keep their emoji.
+- **Settings in sections**: Account & language, Sync & notifications, Look (with a live preview), Tags, Data & backups, About.
+- **One header row less**: "Now playing" sits next to the totals, "Last sync" is in the Sync button's tooltip (and shown as a chip only when the last sync is more than 2 hours old), and button texts become icons when the window is narrow.
+- **Same numbers everywhere**: Statistics' totals count only achievements that count for 100%, like the library header. A note says how many other unlocks there are (archived, DLC you do not own, left out); they still appear in the activity.
+- Cards: the rating box only shows when there is a rating, and all cards in the grid have the same height.
+- Activity heatmap with its own gold scale, readable whatever the colour.
+- Links (e.g. "Get one here") are link-coloured, not red.
+
+### Accessibility
+- Every icon button has a name for screen readers (card actions, achievement tools, sort, view, palette…); the open view is marked as the current page; sheet and settings tabs are real tabs with arrow keys.
+- Achievement tools are 34 px (44 px on touch screens such as Steam Deck), as are card buttons; card buttons are always visible with touch.
+- Support for the system's high contrast and forced colours modes.
+
+### Fixed
+- Under 1100 px the Glass sidebar stayed 246 px wide with its labels hidden: it now collapses to icons.
+- Games with many achievements open faster: the tag picker and note editor of each achievement are built only when opened.
+
+### Notes
+- Your data is migrated automatically and stays compatible: backups from 2.0 open in 1.x and the other way round.
+- Steam's API still gives no way to read the progress of counter achievements (e.g. 640/1000) for a player, so that is not shown yet.
+
+## 1.7.0
+
+### New
+- **New "Glass" look**, inspired by the Glass Dusk theme for Steam (Millennium). The window is now smoked glass with a fine grain over the blurred art of the game in view, with edges lit in that game's colour. Buttons and tabs are pills, and numbers use JetBrains Mono.
+- **Colours taken from the game.** The app picks two colours from the art of the game in view and uses them for buttons, the open view, progress bars and charts. The game in view is the one whose sheet is open, otherwise the one you are playing, otherwise the last one you opened. Each card also lights up in its own game's colours under the pointer. Colours are worked out once per game and remembered.
+- **Tier list** (Explore → Tier list): rank the games you completed at 100% each year in rows S, A, B, C, D and F. Drag the covers to a row, or click one to pick its tier; with the keyboard, S/A/B/C/D/F places the focused cover, Delete sends it back to "Unranked", Shift+arrows reorder it and Enter opens its sheet. Hovering a cover shows its 100% date, hours, difficulty, achievements and rarest achievement. Each year has its own list, chosen at the top, and lists are kept in backups. "Save as image" exports the year's tier list as a PNG to share.
+- **Settings → Look**: "Glass" (default) or "Classic" (the look up to 1.6). **Accent colour**: "From the game in view" or "Fixed", which uses the colour picked below; that colour is also used when no game is in view or its art has no colour.
+
+### Notes
+- Game art is downloaded only from Steam's own image servers, and only images are accepted.
+- JetBrains Mono is included under the SIL Open Font License (`src/assets/OFL-JetBrainsMono.txt`). The look is based on Glass Dusk by Yareli (MIT, `src/assets/LICENSE-GlassDusk.txt`).
+
 ## 1.6.0
 
 ### New

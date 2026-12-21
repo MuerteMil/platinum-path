@@ -1,0 +1,244 @@
+/* ============================================================================
+   Glass look (Settings → Look → Glass). Inspired by the Glass Dusk theme for Steam
+   (Millennium, MIT): smoked glass with a fine grain over the blurred art of the game in
+   view, edges lit in the game's colour, two accent colours taken from that art, pill
+   buttons and numbers in JetBrains Mono. Everything is scoped to html.glass, so
+   "Classic" is exactly the previous look. js/glass.js sets the art and the colours.
+   Rule kept from Glass Dusk: blur only on the panes (sidebar, header, dialogs), never on
+   boxes inside them, so frosted layers do not stack into a milky haze.
+   ============================================================================ */
+
+@font-face {
+  font-family: 'PPNum';
+  src: url('../../assets/JetBrainsMono-ExtraBold.woff2') format('woff2');
+  font-weight: 800;
+  font-display: swap;
+}
+
+html.glass {
+  --side-w: 246px;
+  --g-tint: #0c0d13;
+  --bg: #07080d;
+  --text: #eef1f8;
+  --muted: #a7aec0;
+  --faint: rgba(238, 241, 248, .44);
+  --panel: rgba(9, 10, 16, .56);
+  --panel-2: rgba(255, 255, 255, .05);
+  --border: rgba(255, 255, 255, .1);
+  --border-soft: rgba(255, 255, 255, .07);
+  --radius: 16px;
+  --accent-2: var(--accent);
+  --accent-2-rgb: var(--accent-rgb);
+  /* 2.0: ambient colours (the game's art). In "ambient" mode they differ from the action
+     colour (--accent), which stays fixed on buttons and the open view. js/glass.js sets them. */
+  --amb: var(--accent);
+  --amb-rgb: var(--accent-rgb);
+  --amb-2: var(--accent-2);
+  --amb-2-rgb: var(--accent-2-rgb);
+  --num: 'PPNum', ui-monospace, Consolas, monospace;
+
+  --glass-fill: linear-gradient(150deg,
+    color-mix(in srgb, var(--g-tint) 62%, transparent),
+    color-mix(in srgb, color-mix(in srgb, var(--g-tint) 66%, #000) 54%, transparent));
+  --glass-dense: linear-gradient(150deg,
+    color-mix(in srgb, var(--g-tint) 84%, transparent),
+    color-mix(in srgb, color-mix(in srgb, var(--g-tint) 66%, #000) 80%, transparent));
+  --grain: url('../../assets/grain.png');
+  --glass-lit: color-mix(in srgb, var(--amb) 42%, rgba(255, 255, 255, .16));
+  --glass-shadow: 0 40px 90px -30px rgba(0, 0, 0, .75), inset 0 1px 0 rgba(255, 255, 255, .07);
+  --accent-fill: linear-gradient(135deg, var(--accent), var(--accent-2));
+  --accent-run: linear-gradient(90deg, var(--accent), var(--accent-2));
+  --amb-run: linear-gradient(90deg, var(--amb), var(--amb-2));
+  background: var(--bg);
+}
+
+/* ---------- ground: dusk + the blurred art of the game in view ---------- */
+html.glass body {
+  background: transparent;
+  padding-top: calc(var(--header-h, 0px) + 20px);
+}
+html.glass body::before {
+  background:
+    radial-gradient(1100px 700px at 30% 0%, rgba(var(--amb-rgb), .14), transparent 60%),
+    radial-gradient(900px 600px at 85% 10%, rgba(var(--amb-2-rgb), .1), transparent 60%),
+    linear-gradient(180deg, #0b0d16, var(--bg) 70%);
+}
+html.glass body::after { display: none; }
+#ppArt { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+#ppArt i {
+  position: absolute; inset: 0;
+  background: center / cover no-repeat;
+  filter: blur(60px) saturate(1.4) brightness(.42);
+  transform: scale(1.25);
+  opacity: 0;
+  transition: opacity .7s ease-out;
+}
+#ppArt i.on { opacity: .62; }
+html:not(.glass) #ppArt { display: none; }
+
+/* ---------- the panes ---------- */
+html.glass #sidebar,
+html.glass #appHeader {
+  background: var(--grain), var(--glass-fill);
+  -webkit-backdrop-filter: blur(30px) saturate(1.25);
+  backdrop-filter: blur(30px) saturate(1.25);
+  border: 1px solid var(--border);
+  border-top-color: var(--glass-lit);
+  border-left-color: var(--glass-lit);
+  box-shadow: var(--glass-shadow);
+}
+html.glass #sidebar { top: 10px; left: 10px; bottom: 10px; width: calc(var(--side-w) - 20px); border-radius: 24px; overflow: hidden; }
+html.glass #appHeader { top: 10px; left: var(--side-w); right: 10px; border-radius: 20px; }
+html.glass .sideFoot { border-top-color: var(--border-soft); }
+html.glass .logo { border-radius: 10px; }
+
+/* navigation: the open view is a pill in the game's colours, as Steam's open tab in Glass Dusk */
+html.glass .navItem { border-radius: 999px; color: rgba(238, 241, 248, .82); }
+html.glass .navItem:hover { background: rgba(255, 255, 255, .07); }
+html.glass .navItem.on {
+  background: var(--accent-fill); border-color: transparent; color: #fff;
+  box-shadow: 0 6px 18px -6px rgba(var(--accent-rgb), .7);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .25);
+}
+html.glass .navTitle, html.glass .statSection h3 { letter-spacing: .14em; font-size: 12px; color: var(--faint); }
+
+html.glass #viewTitle { font-size: 24px; letter-spacing: -.01em; text-shadow: 0 2px 18px rgba(0, 0, 0, .45); }
+
+/* ---------- controls ---------- */
+html.glass .btn {
+  border-radius: 999px; background: rgba(255, 255, 255, .07); border-color: rgba(255, 255, 255, .1);
+  padding-left: 16px; padding-right: 16px;
+}
+html.glass .btn:hover { background: rgba(255, 255, 255, .11); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+html.glass .btn.small { padding: 6px 12px; }
+html.glass .btn.iconOnly { padding-left: 0; padding-right: 0; }
+html.glass .btn.primary {
+  background: var(--accent-fill); border-color: transparent; color: #fff; font-weight: 600;
+  box-shadow: 0 8px 22px -8px rgba(var(--accent-rgb), .8);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .25);
+}
+html.glass .btn.primary:hover { filter: brightness(1.1); }
+html.glass input[type="search"], html.glass input[type="text"], html.glass input[type="number"],
+html.glass input[type="password"], html.glass select {
+  background: rgba(255, 255, 255, .07); border-color: rgba(255, 255, 255, .1); border-radius: 999px; padding-left: 14px;
+}
+html.glass textarea { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .1); border-radius: 14px; }
+html.glass select option { background: #12141c; }
+html.glass .tagIconInput { border-radius: 12px !important; }
+html.glass .chip, html.glass .tagToggle { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .1); }
+html.glass .countBadge { background: var(--accent-fill); }
+
+/* stats row: numbers in the theme's number font */
+html.glass .stat { border-radius: 999px; background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .08); padding: 6px 13px; }
+html.glass .stat b, html.glass .pill, html.glass .kpi b, html.glass .hStat b, html.glass .trophyNums b,
+html.glass .progressText b, html.glass .setProg span, html.glass .barVal {
+  font-family: var(--num); font-weight: 800; letter-spacing: -.02em;
+}
+html.glass .stat.syncAgo b, html.glass .pill .k, html.glass .pill small { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 600; }
+html.glass .pill .k { letter-spacing: .12em; }
+
+/* bars run from one colour to the other */
+html.glass .progress { background: rgba(255, 255, 255, .09); }
+html.glass .progress i, html.glass .syncProgress .bar i, html.glass .setBar i { background: var(--amb-run); }
+html.glass .progress.full i { background: linear-gradient(90deg, rgb(var(--gold)), #ffe9a3); }
+html.glass .setHead.done .setBar i { background: linear-gradient(90deg, rgb(var(--ok)), #9be7b3); }
+html.glass .bigBar i { background: linear-gradient(90deg, var(--amb), var(--amb-2), rgb(var(--gold))); }
+html.glass .ringFg { stroke: var(--amb); }
+html.glass .sheetTab.on { border-bottom-color: var(--accent); }
+html.glass .miniChip { color: #fff; background: rgba(var(--accent-rgb), .18); }
+
+/* ---------- cards: flat smoked glass (no blur), lit in their own game's colours ---------- */
+html.glass .card, html.glass .trophy {
+  background: var(--panel);
+  border-color: rgba(255, 255, 255, .08);
+  box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(255, 255, 255, .05);
+  transition: transform .14s ease, border-color .2s ease, box-shadow .2s ease;
+}
+html.glass .card:hover, html.glass .trophy:hover {
+  border-color: rgba(var(--own-rgb, var(--amb-rgb)), .7);
+  box-shadow: 0 22px 50px -20px rgba(var(--own-rgb, var(--amb-rgb)), .55), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+html.glass .card:hover .progress i { background: linear-gradient(90deg, rgb(var(--own-rgb, var(--amb-rgb))), rgb(var(--own2-rgb, var(--amb-2-rgb)))); }
+html.glass .card:hover .progress.full i { background: linear-gradient(90deg, rgb(var(--gold)), #ffe9a3); }
+html.glass .card.done { border-color: rgba(var(--gold), .45); }
+html.glass .cover { border-bottom-color: rgba(255, 255, 255, .06); }
+html.glass .pill { background: rgba(255, 255, 255, .045); border-color: rgba(255, 255, 255, .07); border-radius: 12px; }
+html.glass .badge { background: rgba(8, 9, 14, .72); border-color: rgba(255, 255, 255, .16); }
+html.glass .cardBtn { border-radius: 999px; }
+
+/* list view */
+html.glass .listWrap { background: var(--panel); border: 1px solid rgba(255, 255, 255, .08); border-radius: 20px; overflow: hidden; }
+html.glass .libTable th { background: rgba(10, 11, 17, .92); border-bottom-color: rgba(255, 255, 255, .08); letter-spacing: .12em; }
+html.glass .libTable tbody tr:hover { background: rgba(var(--own-rgb, var(--amb-rgb)), .1); }
+html.glass .libTable td { border-bottom-color: rgba(255, 255, 255, .05); }
+
+/* other boxes inside the content */
+html.glass .kpi, html.glass .rareItem, html.glass .doneItem, html.glass .recapTopItem, html.glass .ownedCard,
+html.glass .storeCard, html.glass .achRow, html.glass .statSection .hmWrap {
+  background: rgba(9, 10, 16, .5); border-color: rgba(255, 255, 255, .08);
+}
+html.glass .kpi { border-radius: 18px; }
+html.glass .kpi b { font-size: 26px; }
+html.glass .banner, html.glass .nowPlaying {
+  background: linear-gradient(135deg, rgba(var(--amb-rgb), .2), rgba(var(--amb-2-rgb), .12));
+  border-color: rgba(var(--amb-rgb), .45); border-radius: 16px;
+}
+html.glass .achRow.next { border-color: rgba(var(--accent-rgb), .6); box-shadow: 0 0 0 1px rgba(var(--accent-rgb), .25) inset; }
+html.glass .setHead { background: rgba(10, 11, 17, .94); border-color: rgba(255, 255, 255, .08); border-radius: 14px; }
+
+/* ---------- dialogs, menus, toasts: denser glass so text stays readable ---------- */
+html.glass dialog {
+  background: var(--grain), var(--glass-dense);
+  -webkit-backdrop-filter: blur(30px) saturate(1.25);
+  backdrop-filter: blur(30px) saturate(1.25);
+  border: 1px solid var(--border);
+  border-top-color: var(--glass-lit);
+  border-left-color: var(--glass-lit);
+  border-radius: 24px;
+  box-shadow: var(--glass-shadow);
+}
+html.glass dialog::backdrop { background: rgba(3, 4, 8, .55); }
+html.glass .modalHead, html.glass .modalFoot, html.glass .sheetTabs { border-color: rgba(255, 255, 255, .07); }
+html.glass .hero::after {
+  background: linear-gradient(180deg, rgba(12, 13, 19, .05) 0%, rgba(12, 13, 19, .7) 62%, rgba(12, 13, 19, .96) 100%);
+}
+html.glass .heroBg { filter: blur(14px) saturate(1.3); opacity: .6; }
+html.glass .heroCover { border-radius: 14px; }
+html.glass .hStat { background: rgba(8, 9, 14, .55); border-color: rgba(255, 255, 255, .08); border-radius: 14px; }
+html.glass .hStat span { letter-spacing: .12em; }
+
+html.glass .menu, html.glass .toast {
+  background: var(--grain), linear-gradient(150deg, rgba(16, 18, 27, .97), rgba(9, 10, 16, .97));
+  border: 1px solid var(--border);
+  border-top-color: var(--glass-lit);
+  border-left-color: var(--glass-lit);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, .8);
+}
+html.glass .menu button { border-radius: 10px; }
+html.glass .menu button:hover { background: rgba(var(--accent-rgb), .18); }
+html.glass .ctxMenu button.on { background: rgba(var(--accent-rgb), .2); }
+html.glass .toast.ok { border-left: 3px solid rgb(var(--ok)); }
+html.glass .toast.error { border-left: 3px solid rgb(var(--bad)); }
+
+/* thin scrollbars that do not cut through the glass */
+html.glass ::-webkit-scrollbar { width: 10px; height: 10px; }
+html.glass ::-webkit-scrollbar-track { background: transparent; }
+html.glass ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .14); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+html.glass ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .24); background-clip: padding-box; border: 3px solid transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  #ppArt i { transition: none; }
+}
+
+/* tier list */
+html.glass .tierBoard { background: var(--panel); border-color: rgba(255, 255, 255, .08); border-radius: 20px; box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .8); }
+html.glass .tierLabel { font-family: var(--num); }
+html.glass .tierPool { background: rgba(9, 10, 16, .35); border-color: rgba(255, 255, 255, .12); border-radius: 20px; }
+html.glass .tierPoolHead { letter-spacing: .14em; font-size: 12px; color: var(--faint); }
+html.glass .tierPoolHead b { color: var(--muted); }
+html.glass .tierTip {
+  background: var(--grain), linear-gradient(150deg, rgba(16, 18, 27, .97), rgba(9, 10, 16, .97));
+  border-top-color: var(--glass-lit); border-left-color: var(--glass-lit); border-radius: 16px;
+}
+html.glass .tierTip .ttNums b, html.glass .tierTip .ttTier { font-family: var(--num); }

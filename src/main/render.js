@@ -17,7 +17,7 @@ document.querySelectorAll('img[data-appid]').forEach(function (img) {
   if (img.complete && img.naturalWidth === 0) fail();
 });`;
 
-async function htmlToPng(html, { width, height = 1200 }) {
+async function htmlToPng(html, { width, height = 1200, fixed = false }) {
   const { BrowserWindow } = require('electron');
   const w = new BrowserWindow({
     show: false, width, height: Math.min(MAX_H, height), useContentSize: true,
@@ -33,7 +33,8 @@ async function htmlToPng(html, { width, height = 1200 }) {
     }
     // Fallback images may have been swapped in: give them a moment.
     await new Promise(r => setTimeout(r, 500));
-    const realH = await w.webContents.executeJavaScript('document.documentElement.scrollHeight');
+    // Fixed formats (2.0: 16:9 and square) keep their size; the rest grow to fit the page.
+    const realH = fixed ? height : await w.webContents.executeJavaScript('document.documentElement.scrollHeight');
     w.setContentSize(width, Math.min(MAX_H, Math.ceil(realH)));
     await new Promise(r => setTimeout(r, 400));
     const img = await w.webContents.capturePage();

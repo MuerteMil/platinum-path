@@ -41,9 +41,9 @@ async function poll() {
   if (current && current.inLibrary && Date.now() - lastGameSync > GAME_SYNC_MS && !sync.isRunning()) {
     lastGameSync = Date.now();
     try {
-      const r = await sync.syncGame(current.appid);
-      emit('library:changed', { appids: [current.appid] });
-      if (r && r.completed) emit('celebrate', { appid: current.appid, name: current.name });
+      const id = current.appid;
+      await sync.syncGame(id); // sync.js sends the notices and the celebration
+      emit('library:changed', { appids: [id] });
     } catch {}
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "platinum-path",
-  "version": "1.6.0",
-  "description": "Local game library with Steam sync (playtime & achievements) and estimated completion difficulty",
+  "version": "2.1.0",
+  "description": "Steam achievement and 100% completion tracker: local, private, with sync, statistics, tier lists and a next-platinum planner",
   "author": "MuerteMil",
   "license": "MIT",
   "main": "src/main.js",

@@ -11,12 +11,13 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const data = require('./data');
 const steam = require('./steam');
-const { mergeAchievements, summarize, completionUpdate, setProgress } = require('./achLogic');
+const { SUMMARY_V, mergeAchievements, summarize, completionUpdate, setProgress } = require('./achLogic');
 
 const DAY = 24 * 60 * 60 * 1000;
 const SCHEMA_TTL = 7 * DAY;
 const PCT_TTL = 3 * DAY;
 const STALE_GAME = DAY;
+const SETS_V = 2; // 2.1 also keeps what hidden achievements ask for: read once again for older data
 
 let running = null;
 let emit = () => {};
@@ -117,6 +118,12 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
 
   // 1) Player achievements (one call). Errors like 'auth'/'private' bubble up.
   const player = await steam.getPlayerAchievements({ key: cred.key, steamId: cred.steamId, appid: id, language: cred.language });
+  if (player.noStats && Number(game.achTotal) > 0) {
+    // Steam sometimes says "no stats" for a game that does have achievements (outages, games
+    // being updated). Never throw away progress we already have because of that.
+    data.patchGame(id, { achSyncedAt: now, syncError: null });
+    return { appid: id, newlyUnlocked: [], completed: false };
+  }
   if (player.noStats) {
     data.patchGame(id, { noStats: true, achTotal: 0, achUnlocked: 0, achSyncedAt: now, syncError: null });
     return { appid: id, newlyUnlocked: [], completed: false };
@@ -141,13 +148,14 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
   // does not answer, the previous sets are kept and it is tried again a day later.
   const hadSets = !!(meta.sets && Array.isArray(meta.sets.groups));
   let sets = null;
-  const needSets = needSchema || !meta.setsAt || meta.setsLang !== cred.language;
+  const needSets = needSchema || !meta.setsAt || meta.setsV !== SETS_V || meta.setsLang !== cred.language;
   if (needSets && (needSchema || !meta.setsTriedAt || now - meta.setsTriedAt > DAY)) {
     meta.setsTriedAt = now;
     sets = await steam.getAchievementSets({ appid: id, language: cred.language });
     if (sets) {
       meta.sets = { hash: sets.hash, version: sets.version, groups: sets.groups };
       meta.setsAt = now;
+      meta.setsV = SETS_V;
       meta.setsLang = cred.language;
     }
   }
@@ -173,7 +181,9 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
 
   const summary = summarize(list, meta);
   const comp = completionUpdate(game, summary, now);
-  const { justCompleted, justCompletedFirst, ...compPatch } = comp;
+  const { justCompleted, justCompletedFirst, regained, ...compPatch } = comp;
+  // A finished game is no longer "playing", "100% target" or "on hold".
+  if (justCompleted && game.status) compPatch.status = '';
   data.patchGame(id, {
     ...summary,
     ...compPatch,
@@ -183,12 +193,18 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
     syncError: null
   });
 
+  const newlyUnlocked = changes.filter(c => c.changeType === 'unlocked');
+  // The rarest one goes in the notice, with its name (it is unlocked: no spoiler any more).
+  const best = newlyUnlocked.map(c => list[c.achievementApiName]).filter(Boolean)
+    .sort((a, b) => (a.globalPct ?? 101) - (b.globalPct ?? 101))[0];
   return {
     appid: id,
     name: game.name,
-    newlyUnlocked: changes.filter(c => c.changeType === 'unlocked'),
+    newlyUnlocked,
+    best: best ? { name: best.displayName, pct: best.globalPct ?? null } : null,
     added: changes.filter(c => c.changeType === 'added').length,
     completed: justCompleted && !firstSync && !firstSets, // no celebrations for old data or new counting rules
+    regained,
     newAchAlert: !!compPatch.newAchAlert
   };
 }
@@ -274,7 +290,7 @@ async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
   }
 
   if (fatal) { result.ok = false; result.error = fatal; }
-  if (!only) data.setLastSync(Date.now());
+  if (!only || !data.getLastSync()) data.setLastSync(Date.now());
   result.at = data.getLastSync();
   result.checked = ids.length;
 
@@ -284,16 +300,20 @@ async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
 
 let unlockNotifs = 0;
 function notifyResult(r) {
-  if (r.completed) notify({ kind: 'completed', body: r.name });
+  // Every 100% is celebrated from here, wherever the refresh came from (a full sync, "now
+  // playing", closing the game or opening its sheet). Before 2.1 the last two lost it.
+  if (r.completed) { emit('celebrate', { appid: r.appid, name: r.name, again: !!r.regained }); notify({ kind: 'completed', body: r.name, appid: r.appid }); }
   else if (r.newlyUnlocked && r.newlyUnlocked.length) notifyUnlocks(r);
-  if (r.newAchAlert) notify({ kind: 'newAch', body: r.name });
+  if (r.newAchAlert) notify({ kind: 'newAch', body: r.name, appid: r.appid });
 }
 function notifyUnlocks(r) {
   if (unlockNotifs > 5) return; // avoid flooding after a long time offline
   unlockNotifs++;
   const tm = setTimeout(() => { unlockNotifs = Math.max(0, unlockNotifs - 1); }, 60000);
   if (tm.unref) tm.unref();
-  notify({ kind: 'unlocked', body: r.name, count: r.newlyUnlocked.length });
+  const info = { appid: r.appid, count: r.newlyUnlocked.length, name: r.best ? r.best.name : '', pct: r.best ? r.best.pct : null };
+  emit('unlocked', { ...info, game: r.name });
+  notify({ kind: 'unlocked', body: r.name, ...info });
 }
 
 // ---------- scheduling ----------
@@ -309,7 +329,7 @@ function stop() { if (timer) clearInterval(timer); timer = null; }
  * Recalculate a game's totals from its stored achievements (after the player marks an
  * achievement as "does not count" or says they do not have a DLC). No Steam calls.
  */
-function recompute(appid) {
+function recompute(appid, { countingChanged = false } = {}) {
   const id = Number(appid);
   const game = data.getGame(id);
   if (!game) return null;
@@ -317,7 +337,12 @@ function recompute(appid) {
   const summary = summarize(ach.list || {}, ach.meta || {});
   const patch = { ...summary };
   const done = summary.achTotal > 0 && summary.achUnlocked >= summary.achTotal;
-  if (done && !game.completedAtSec) patch.completedAtSec = summary.lastUnlockTimeSec || Math.floor(Date.now() / 1000);
+  if (done && !game.completedAtSec) {
+    patch.completedAtSec = summary.lastCountedSec || summary.lastUnlockTimeSec || Math.floor(Date.now() / 1000);
+    patch.completedByRules = countingChanged; // 100% only thanks to "does not count" / "I don't have this DLC"
+  }
+  // …and if the player changes their mind it was never finished: no date, no "lost 100%".
+  if (countingChanged && !done && game.completedByRules) { patch.completedAtSec = null; patch.completedByRules = false; }
   if (done && game.newAchAlert) patch.newAchAlert = null;
   data.patchGame(id, patch);
   return data.getGame(id);
@@ -334,7 +359,7 @@ function setDlcOwned(appid, dlcAppId, owned) {
   if (owned) notOwned.delete(dlc); else notOwned.add(dlc);
   meta.dlcNotOwned = [...notOwned];
   data.setAchGame(id, { ...ach, meta });
-  return recompute(id);
+  return recompute(id, { countingChanged: true });
 }
 
 /** Set progress for the UI (empty when the game has no sets). */
@@ -343,16 +368,34 @@ function setsForUI(appid) {
   return setProgress(ach.list || {}, ach.meta || {});
 }
 
-/** Achievements for the UI, with file:// URLs for cached icons. */
-function achievementsForUI(appid) {
-  const ach = data.getAchGame(appid);
-  return Object.values(ach.list || {}).map(a => ({
-    ...a,
+/** Icon addresses for the UI: Steam's current host, plus file:// URLs for cached icons. */
+function iconUrls(a) {
+  return {
     iconUrl: steam.normalizeIconUrl(a.iconUrl),
     iconGrayUrl: steam.normalizeIconUrl(a.iconGrayUrl),
     localIconUrl: a.localIconPath && exists(a.localIconPath) ? pathToFileURL(a.localIconPath).href : '',
     localGrayIconUrl: a.localGrayIconPath && exists(a.localGrayIconPath) ? pathToFileURL(a.localGrayIconPath).href : ''
-  }));
+  };
 }
 
-module.exports = { configure, syncAll, syncGame, schedule, stop, isRunning, achievementsForUI, recompute, setDlcOwned, setsForUI };
+/** Achievements for the UI, with file:// URLs for cached icons. */
+function achievementsForUI(appid) {
+  const ach = data.getAchGame(appid);
+  return Object.values(ach.list || {}).map(a => ({ ...a, ...iconUrls(a) }));
+}
+
+/**
+ * 2.0: games synced before "next target" existed get their summary filled in from the stored
+ * achievements (no Steam calls), so their cards can show it at once.
+ */
+function backfillSummaries() {
+  let n = 0;
+  for (const g of Object.values(data.getGames())) {
+    if (!g || !(Number(g.achTotal) > 0) || Number(g.summaryV) === SUMMARY_V) continue;
+    if (!Object.keys((data.getAchGame(g.appid) || {}).list || {}).length) continue; // nothing to work from yet
+    try { recompute(g.appid); n++; } catch {}
+  }
+  return n;
+}
+
+module.exports = { configure, syncAll, syncGame, schedule, stop, isRunning, achievementsForUI, iconUrls, recompute, setDlcOwned, setsForUI, backfillSummaries };

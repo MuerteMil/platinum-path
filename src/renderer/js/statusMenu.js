@@ -3,7 +3,7 @@
   // Right click on a game (card or list row): quick menu to change its status.
   const { t, $, escapeHtml } = PP;
   const STATUSES = ['', 'in_progress', 'possible_100', 'paused'];
-  const ICON = { '': '○', in_progress: '▶', possible_100: '🎯', paused: '⏸' };
+  const ICON = { '': 'todo', in_progress: 'play', possible_100: 'target', paused: 'pause' };
 
   let menu = null;
   let currentId = null;
@@ -28,10 +28,10 @@
       `<div class="ctxSection">${escapeHtml(t('edit.status'))}</div>` +
       STATUSES.map(s => `
         <button type="button" role="menuitemradio" aria-checked="${s === cur}" data-status="${s}" class="${s === cur ? 'on' : ''}">
-          <span class="ctxIcon">${ICON[s]}</span><span>${escapeHtml(t(`statusOne.${s || 'none'}`))}</span><span class="ctxCheck">${s === cur ? '✓' : ''}</span>
+          <span class="ctxIcon">${PP.icon(ICON[s])}</span><span>${escapeHtml(t(`statusOne.${s || 'none'}`))}</span><span class="ctxCheck">${s === cur ? PP.icon('check') : ''}</span>
         </button>`).join('') +
       `<div class="ctxSep"></div>` +
-      `<button type="button" role="menuitem" data-open><span class="ctxIcon">↗</span><span>${escapeHtml(t('statusMenu.open'))}</span><span class="ctxCheck"></span></button>`;
+      `<button type="button" role="menuitem" data-open><span class="ctxIcon">${PP.icon('external')}</span><span>${escapeHtml(t('statusMenu.open'))}</span><span class="ctxCheck"></span></button>`;
   }
 
   function open(appid, x, y, from) {
@@ -88,7 +88,7 @@
 
   /** Right click (or the keyboard's menu key / Shift+F10) on a card or list row. */
   function onContext(e) {
-    const el = e.target.closest('.card[data-appid], tr[data-appid]');
+    const el = e.target.closest('.card[data-appid], tr[data-appid], .planHero[data-appid], .planRow[data-appid], .planMini[data-appid]');
     if (!el) return;
     e.preventDefault();
     let { clientX: x, clientY: y } = e;
@@ -99,6 +99,7 @@
   function bind() {
     $('grid').addEventListener('contextmenu', onContext);
     $('listView').addEventListener('contextmenu', onContext);
+    $('planView').addEventListener('contextmenu', onContext);
     document.addEventListener('mousedown', (e) => { if (menu && !menu.hidden && !menu.contains(e.target)) close(); }, true);
     window.addEventListener('blur', close);
     window.addEventListener('resize', close);

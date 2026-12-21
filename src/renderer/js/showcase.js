@@ -16,10 +16,10 @@
   function card(g) {
     const icon = g.rarest ? safeUrl(g.rarest.icon) : '';
     return `<button type="button" class="trophy" data-open-game="${Number(g.appid)}">
-      <div class="trophyCover">${PP.coverImg(g)}<span class="badge gold">💎 100%</span></div>
+      <div class="trophyCover">${PP.coverImg(g)}<span class="badge gold">${PP.icon('gem')} 100%</span></div>
       <div class="trophyBody">
         <div class="trophyName">${escapeHtml(g.name)}</div>
-        <div class="muted">${escapeHtml(fmtDate(g.completedAtSec ? g.completedAtSec * 1000 : null, false))}${g.days ? ` · ${escapeHtml(t('showcase.took', { d: fmtNum(g.days) }))}` : ''}</div>
+        <div class="muted"><b class="goldNo">${escapeHtml(t('plat.no', { n: fmtNum(g.no) }))}</b> · ${escapeHtml(fmtDate(g.completedAtSec ? g.completedAtSec * 1000 : null, false))}${g.days ? ` · ${escapeHtml(t('showcase.took', { d: fmtNum(g.days) }))}` : ''}</div>
         <div class="trophyNums">
           <div><b>${fmtNum(g.hours, 1)}</b><span>${escapeHtml(t('showcase.hours'))}</span></div>
           <div><b>${g.days != null ? fmtNum(g.days) : '—'}</b><span>${escapeHtml(t('showcase.days'))}</span></div>
@@ -45,10 +45,10 @@
           <div class="muted">${escapeHtml(t('showcase.totals', { n: fmtNum(games.length), h: fmtNum(hours), a: fmtNum(ach) }))}</div>
         </div>
         <div class="row">
-          <select id="showcaseSort">
+          <select id="showcaseSort" aria-label="${escapeHtml(t('sort.title'))}">
             ${['recent', 'hours', 'days', 'name'].map(k => `<option value="${k}" ${k === sortBy ? 'selected' : ''}>${escapeHtml(t(`showcase.sort.${k}`))}</option>`).join('')}
           </select>
-          <button class="btn primary" type="button" id="showcaseExport" ${games.length ? '' : 'disabled'}>📷 ${escapeHtml(t('showcase.export'))}</button>
+          <button class="btn primary" type="button" id="showcaseExport" ${games.length ? '' : 'disabled'}>${PP.icon('camera')}<span>${escapeHtml(t('showcase.export'))}</span></button>
         </div>
       </div>
       ${games.length ? `<div class="trophyGrid">${sorted(games).map(card).join('')}</div>` : `<div class="empty"><p>${escapeHtml(t('showcase.empty'))}</p></div>`}`;
@@ -63,7 +63,7 @@
         btn.disabled = true;
         PP.toast(t('showcase.exporting'), 'info', 2500);
         const res = await window.api.exportShowcase({
-          locale: PP.locale(), title: t('showcase.title'),
+          locale: PP.locale(), title: t('showcase.title'), number: t('plat.no', { n: '{n}' }),
           summary: `${t('showcase.summary')} · ${$('showcaseView').querySelector('.showcaseHead .muted').textContent}`,
           hours: t('showcase.hours'), days: t('showcase.days'), achievements: t('showcase.achievements'), rarest: t('showcase.rarest')
         });

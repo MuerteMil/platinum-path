@@ -76,7 +76,8 @@ async function run({ win, app, calls }) {
       await click('[data-sheettab="data"]');
       await js(`const i=document.getElementById('collectionInput'); i.value='Steam Deck'; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); i.value='Favoritos'; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
       await shot('04-sheet-mydata');
-      await click('#saveGameBtn');
+      // 2.0: "My data" saves itself; closing the sheet flushes it.
+      await js(`document.querySelector('#editModal [value="cancel"]').click()`);
       await sleep(800);
       await js(`await window.api.updateGame({appid:504230, collections:['Steam Deck']}); await PP.refreshLibrary(); PP.render();`);
       log('missableLeft hades', await js(`return PP.gameById(1145360).missableLeft`));
@@ -92,7 +93,7 @@ async function run({ win, app, calls }) {
       log('list order pct', await js(`return [...document.querySelectorAll('#listView tbody tr .lName b')].map(e=>e.textContent).join('|')`));
       await click('[data-viewmode="grid"]');
 
-      await click('[data-view="showcase"]');
+      await js(`document.querySelector('[data-hub="platinum"]').click(); document.querySelector('[data-hubtab="showcase"]').click();`);
       await waitFor(`return document.querySelectorAll('.trophy').length > 0`);
       await shot('07-showcase');
       const showcase = require('../src/main/showcase');
@@ -116,18 +117,15 @@ async function run({ win, app, calls }) {
       fs.writeFileSync(path.join(OUT, `${SCENARIO}-09d-recap-export.png`), rpng);
       log('recap export bytes', rpng.length);
 
-      // Unsaved changes guard in the game sheet
+      // 2.0: "My data" saves itself, also when the sheet is closed right after a change
       await click('[data-mode="all"]');
       await click('.card[data-appid="1145360"]');
       await waitFor(`return document.getElementById('editModal').open`);
       await click('[data-sheettab="data"]');
       await js(`document.getElementById('editRating').value='77'`);
-      await js(`document.querySelector('#editForm .modalFoot button[value="cancel"]').click()`);
-      await sleep(400);
-      log('unsaved guard', await js(`return document.getElementById('confirmModal').open && document.getElementById('editModal').open`));
-      await js(`document.getElementById('confirmOk').click()`);
-      await sleep(400);
-      log('closed after discard', await js(`return !document.getElementById('editModal').open && PP.gameById(1145360).rating == null`));
+      await js(`document.querySelector('#editModal [value="cancel"]').click()`);
+      await sleep(900);
+      log('saved on close', await js(`return !document.getElementById('editModal').open && PP.gameById(1145360).rating === 77`));
 
       await click('[data-mode="all"]');
       await js(`PP.celebrate([{appid:504230,name:'Celeste'}])`);
@@ -211,6 +209,143 @@ async function run({ win, app, calls }) {
       log('list row', await js(`return (document.querySelector('${rowSel} .badge.status-in_progress') || {}).textContent || 'none'`));
       await shot('03-list');
       await js(`document.querySelector('[data-viewmode="grid"]').click()`);
+    }
+    if (SCENARIO === 'tier') {
+      // Needs a library: run "fresh" first with the same PP_USER_DATA (PP_MOCK_MANY=1 for a full year).
+      await waitFor(`return PP.state.library.length > 0`);
+      await sleep(1500);
+      await js(`document.querySelector('[data-hub="platinum"]').click(); document.querySelector('[data-hubtab="tierlist"]').click();`);
+      await waitFor(`return document.querySelector('#tierView .tierTile')`);
+      await sleep(800);
+      const state = () => js(`const v = document.getElementById('tierView'); return [...v.querySelectorAll('[data-drop]')].map(z => (z.dataset.drop || 'pool') + ':' + [...z.querySelectorAll('.tierTile')].map(x => PP.gameById(Number(x.dataset.appid)).name.split(' ')[0]).join(',')).join(' | ')`);
+      log('year', await js(`return PP.tierList.year + ' options: ' + [...document.querySelectorAll('#tierYear option')].map(o => o.textContent).join(' / ')`));
+      log('start', await state());
+      await shot('01-empty');
+      // Real drag and drop events: pool -> S, then another one in front of it.
+      const drag = (id, zoneSel, beforeId) => js(`
+        const tile = document.querySelector('#tierView .tierTile[data-appid="${id}"]');
+        const zone = document.querySelector('#tierView ${zoneSel}');
+        const dt = new DataTransfer();
+        tile.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+        let x, y;
+        const before = ${beforeId ? `zone.querySelector('.tierTile[data-appid="${beforeId}"]')` : 'null'};
+        if (before) { const r = before.getBoundingClientRect(); x = r.left + 4; y = r.top + r.height / 2; }
+        else { const r = zone.getBoundingClientRect(); x = r.right - 10; y = r.bottom - 10; }
+        zone.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
+        const marked = !!document.querySelector('#tierView .dropBefore, #tierView .dropInto');
+        zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
+        tile.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+        return marked;`);
+      log('drag marks', await drag(504230, '[data-drop="S"]'));
+      await sleep(400);
+      await drag(1145360, '[data-drop="S"]', 504230);
+      await sleep(400);
+      log('after drags', await state());
+      // Menu: click a cover, pick A.
+      await js(`document.querySelector('#tierView .tierTile[data-appid="620"]').click()`);
+      log('menu inside window', await js(`const m = document.getElementById('tierMenu').getBoundingClientRect(); return m.left >= 0 && m.top >= 0 && m.bottom <= innerHeight && m.right <= innerWidth`));
+      await waitFor(`return !document.getElementById('tierMenu').hidden`);
+      log('menu', await js(`return document.getElementById('tierMenu').textContent.replace(/\\s+/g, ' ').trim()`));
+      await shot('02-menu');
+      await js(`document.querySelector('#tierMenu [data-tier="A"]').click()`);
+      await sleep(400);
+      // Keyboard: focus a cover and press B / D / F.
+      const key = async (id, k, extra = '') => { await js(`const el = document.querySelector('#tierView .tierTile[data-appid="${id}"]'); el.focus(); el.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true ${extra} }))`); await sleep(350); };
+      const place = { 588650: 'A', 1057090: 'S', 268910: 'B', 1092790: 'S', 553420: 'A', 1817230: 'B', 2231450: 'C', 1533420: 'B', 1244090: 'C', 413150: 'D', 40800: 'F' };
+      for (const [id, k] of Object.entries(place)) await key(id, k.toLowerCase());
+      log('after keys', await state());
+      // Shift+Left moves Tunic in front of Portal 2 in A; Delete sends Sea of Stars back.
+      await key(553420, 'ArrowLeft', ', shiftKey: true');
+      await key(1244090, 'Delete');
+      log('after reorder/delete', await state());
+      log('count', await js(`return document.getElementById('tierCount').textContent`));
+      // Hover card.
+      await js(`document.querySelector('#tierView .tierTile[data-appid="1145360"]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`);
+      await waitFor(`return document.getElementById('tierTip') && !document.getElementById('tierTip').hidden`);
+      log('tip', await js(`return document.getElementById('tierTip').textContent.replace(/\\s+/g, ' ').trim()`));
+      await shot('03-board');
+      await js(`document.querySelector('#tierView .tierTile[data-appid="1145360"]').dispatchEvent(new PointerEvent('pointerout', { bubbles: true }))`);
+      // Saved: reload the page and check it is still there.
+      await js(`location.reload()`);
+      await sleep(2500);
+      await waitFor(`return PP.state && PP.state.library.length > 0`);
+      await js(`document.querySelector('[data-hub="platinum"]').click(); document.querySelector('[data-hubtab="tierlist"]').click();`);
+      await waitFor(`return document.querySelector('#tierView .tierTile')`);
+      await sleep(500);
+      log('after reload', await state());
+      // Another year (if there is one) has its own list.
+      const other = await js(`const o = [...document.querySelectorAll('#tierYear option')].map(o => Number(o.value)).find(y => y !== PP.tierList.year); return o || 0`);
+      if (other) {
+        await js(`const s = document.getElementById('tierYear'); s.value = '${other}'; s.dispatchEvent(new Event('change', { bubbles: true }))`);
+        await sleep(700);
+        log('other year', other, await state());
+        await js(`const s = document.getElementById('tierYear'); s.value = s.options[0].value; s.dispatchEvent(new Event('change', { bubbles: true }))`);
+        await sleep(700);
+      }
+      // Export image (no save dialog in tests: call main directly).
+      await shot('04-final');
+      const tierMod = require('../src/main/tierlist');
+      const y = await js(`return PP.tierList.year`);
+      const count = await js(`return document.getElementById('tierCount').textContent`);
+      const tpng = await tierMod.renderImage({ year: y, texts: { locale: 'es-ES', title: 'Tier list', summary: '15 juegos al 100% en ' + y }, accent: '#C832A0' });
+      fs.writeFileSync(path.join(OUT, `${SCENARIO}-05-export.png`), tpng);
+      log('export bytes', tpng.length);
+      log('backup tierLists', JSON.stringify(require('../src/main/data').exportPayload().tierLists).slice(0, 160));
+    }
+    if (SCENARIO === 'glass') {
+      // Needs a library: run the "fresh" scenario first with the same PP_USER_DATA.
+      await waitFor(`return PP.state.library.length > 0`);
+      const accent = () => js(`const s = getComputedStyle(document.documentElement); return s.getPropertyValue('--accent').trim() + ' / ' + s.getPropertyValue('--accent-2').trim()`);
+      // The game being played (Hades, red) is in view: its art behind the glass and its colours.
+      await waitFor(`return document.querySelector('#ppArt i.on') && JSON.parse(localStorage.getItem('pp.accents.v1') || '{}')[1145360]`);
+      await sleep(1200);
+      log('class', await js(`return document.documentElement.className`));
+      log('art', await js(`return document.querySelector('#ppArt i.on').style.backgroundImage`));
+      log('accent hades', await accent());
+      await shot('01-library');
+      // A card under the pointer takes its own game's colours.
+      await js(`document.querySelector('.card[data-appid="413150"]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`);
+      await waitFor(`return document.querySelector('.card[data-appid="413150"]').dataset.own`);
+      log('hover stardew', await js(`const c = document.querySelector('.card[data-appid="413150"]'); return c.dataset.own + ' ' + c.style.getPropertyValue('--own-rgb') + ' / ' + c.style.getPropertyValue('--own2-rgb')`));
+      // Opening a sheet puts that game in view.
+      await js(`PP.openEditor(620)`);
+      await waitFor(`return document.getElementById('editModal').open && JSON.parse(localStorage.getItem('pp.accents.v1') || '{}')[620]`);
+      await sleep(1500);
+      log('accent portal', await accent());
+      await shot('02-sheet');
+      await js(`document.querySelector('#editModal [value="cancel"]').click()`);
+      await sleep(900);
+      log('accent after close (last opened = Portal 2, but Hades is playing)', await accent());
+      await js(`document.querySelector('[data-view="stats"]').click()`);
+      await sleep(1200);
+      await shot('03-stats');
+      await js(`document.querySelector('.navItem[data-mode]').click()`);
+      await js(`document.querySelector('[data-viewmode="list"]').click()`);
+      await sleep(900);
+      await shot('04-list');
+      await js(`document.querySelector('[data-viewmode="grid"]').click()`);
+      // Settings: look and accent.
+      await click('#settingsBtn');
+      await sleep(600);
+      await shot('05-settings');
+      await js(`document.getElementById('accentMode').value = 'fixed'; document.getElementById('accentMode').dispatchEvent(new Event('change'))`);
+      await click('#saveSettingsBtn');
+      await sleep(900);
+      log('fixed accent', await accent(), await js(`return PP.state.settings.accentMode + ' ' + PP.state.settings.themeAccent`));
+      await click('#settingsBtn');
+      await sleep(400);
+      await js(`document.getElementById('appearance').value = 'classic'; document.getElementById('appearance').dispatchEvent(new Event('change'))`);
+      log('accent row hidden in classic', await js(`return document.getElementById('accentModeWrap').hidden`));
+      await click('#saveSettingsBtn');
+      await sleep(900);
+      log('classic', await js(`return document.documentElement.className + ' | art layer: ' + !!document.getElementById('ppArt')`));
+      await shot('06-classic');
+      await click('#settingsBtn');
+      await sleep(400);
+      await js(`document.getElementById('appearance').value = 'glass'; document.getElementById('accentMode').value = 'game';`);
+      await click('#saveSettingsBtn');
+      await sleep(1500);
+      log('back to glass', await js(`return document.documentElement.className + ' | art layer: ' + !!document.querySelector('#ppArt i.on')`), await accent());
     }
     if (SCENARIO === 'sets') {
       // Needs a library: run the "fresh" scenario first with the same PP_USER_DATA.
@@ -324,6 +459,268 @@ async function run({ win, app, calls }) {
       await waitFor(`return document.getElementById('settingsModal').open`);
       log('start label', await js(`return document.getElementById('startWithLabel').textContent`));
       await shot('06-settings');
+    }
+    if (SCENARIO === 'real') {
+      // A library of real size (PP_MOCK_LIBRARY): loads it once, then a screenshot of every view.
+      await js(`await window.api.setSettings({ steamApiKey: '${'A'.repeat(32)}', steamId: '76561198000000001', language: 'spanish', yearlyGoal: 20 }); const o = await window.api.ownedGames(); await window.api.addGames(o.games.map(g => g.appid), o.games); location.reload();`);
+      await sleep(3000);
+      await waitFor(`return window.PP && PP.state && PP.state.library.length > 50 && PP.state.library.every(g => g.achSyncedAt) && !PP.state.syncing`, 240000);
+      await js(`if (document.getElementById('wizardModal').open) document.getElementById('wizardModal').close()`);
+      const t0 = Date.now(); await js(`PP.render()`); log('render ms', Date.now() - t0);
+      await shot('a-todos');
+      await js(`PP.setView('plan')`); await sleep(400); await shot('a2-plan');
+      for (const m of ['todo', 'almost']) { await js(`PP.goMode('${m}')`); await shot(`b-${m}`); }
+      await js(`PP.goMode('done')`); await shot('c-platinos');
+      await js(`PP.state.viewMode='list'; PP.render()`); await shot('d-lista');
+      await js(`PP.state.viewMode='grid'; PP.setView('showcase')`); await sleep(500); await shot('e-vitrina');
+      await js(`PP.setView('tierlist')`); await sleep(500); await shot('f-tier');
+      await js(`PP.setView('stats')`); await sleep(700); await shot('g-stats');
+      await js(`PP.setView('recap')`); await sleep(700); await shot('h-recap');
+      const t1 = Date.now(); await js(`await PP.openEditor(250900)`); log('sheet 641 ach ms', Date.now() - t1);
+      await sleep(500); await shot('i-ficha-641');
+      await js(`document.querySelector('#editModal [value="cancel"]').click()`); await sleep(500);
+      await js(`PP.celebrate([{ appid: 1145360, name: 'Hades' }])`); await sleep(900); await shot('j-celebra');
+      await js(`document.querySelector('.celebrateX').click()`); await sleep(500);
+      await js(`document.querySelector('#statsView').scrollIntoView(); PP.setView('stats')`); await sleep(900); await js(`window.scrollTo(0, 760)`); await sleep(300); await shot('k-stats2');
+      const sc = require('../src/main/showcase');
+      const T = { locale: 'es-ES', title: 'Vitrina de platinos', number: 'Platino n.º {n}', hours: 'horas', days: 'días', achievements: 'logros', rarest: 'Más raro', rating: 'mi nota' };
+      fs.writeFileSync(path.join(OUT, 'real-l-one.png'), await sc.renderOne({ game: sc.collect()[1], texts: T, accent: '#C832A0' }));
+      fs.writeFileSync(path.join(OUT, 'real-m-vitrina.png'), await sc.renderImage({ texts: T, accent: '#C832A0' }));
+    }
+    if (SCENARIO === 'v21') {
+      // 2.1 tour (needs a library: "fresh" or "real" first with the same PP_USER_DATA).
+      const check = (name, ok, info = '') => log(ok ? 'ok  ' : 'FAILED', name, info);
+      const steam = require('../src/main/steam');
+      const data = require('../src/main/data');
+      const sync = require('../src/main/sync');
+      await js(`await window.api.setSettings({ language: 'spanish' }); location.reload();`);
+      await sleep(2500);
+      await waitFor(`return window.PP && PP.state && PP.state.library.length > 0 && !PP.state.syncing`, 120000);
+      await sleep(5000);
+      await waitFor(`return !PP.state.syncing`, 120000);
+
+      // 1) Nothing in the header overlaps or leaves it, in any view, at common window sizes.
+      for (const w of [900, 1024, 1120, 1280, 1366, 1440, 1600]) {
+        win.setSize(w, 900); await sleep(350);
+        for (const [view, mode] of [['library', 'all'], ['library', 'possible_100'], ['library', 'done'], ['showcase'], ['stats'], ['plan']]) {
+          await js(`${mode ? `PP.state.mode='${mode}'; PP.state.collection=null;` : ''} PP.setView('${view}')`);
+          await sleep(120);
+          const bad = await js(`
+            const head = document.getElementById('appHeader').getBoundingClientRect();
+            const els = [...document.querySelectorAll('.topbar #viewTitle, .topbar #hubTabs, .topbar select, .topbar .btn, .topbar .searchBox, .subRow .stat, #nowPlaying')].filter(e => e.offsetParent && e.offsetWidth);
+            const r = els.map(e => [e.id || e.className, e.getBoundingClientRect()]); const out = [];
+            for (let i = 0; i < r.length; i++) {
+              if (r[i][1].right > head.right + 1 || r[i][1].bottom > head.bottom + 1) out.push('outside ' + r[i][0]);
+              for (let j = i + 1; j < r.length; j++) { const a = r[i][1], b = r[j][1]; if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(r[i][0] + ' x ' + r[j][0]); }
+            }
+            if (document.documentElement.scrollWidth > window.innerWidth + 1) out.push('page scrolls sideways');
+            return out.join('; ')`);
+          if (bad) check(`header ${w} ${view} ${mode || ''}`, false, bad);
+        }
+        if (w === 900 || w === 1120) { await js(`PP.setView('plan')`); await sleep(400); await shot(`01-plan-${w}`); await js(`PP.goMode('done')`); await sleep(300); await shot(`02-platinos-${w}`); }
+      }
+      log('header checked');
+      win.setSize(1440, 920); await sleep(500);
+
+      // 2) Each view keeps its own order.
+      await js(`PP.goMode('done')`);
+      check('platinums by date', await js(`return document.getElementById('sort').value === 'done' && document.querySelector('#grid .doneLine b').textContent`));
+      await js(`PP.goMode('all'); const s=document.getElementById('sort'); s.value='hours'; s.dispatchEvent(new Event('change')); PP.goMode('almost');`);
+      check('own order', await js(`const a=document.getElementById('sort').value; PP.goMode('all'); return a === 'remaining' && document.getElementById('sort').value === 'hours'`));
+
+      // 3) The last achievement arrives while its sheet is open: it is celebrated there, once.
+      const ids = await js(`return PP.logic.nextPlatinums(PP.state.library).filter(i => i.left <= 25).map(i => i.game.appid)`);
+      const [A, B] = ids;
+      const orig = steam.getPlayerAchievements;
+      let finish = null;
+      steam.getPlayerAchievements = async (o) => {
+        const r = await orig(o);
+        if (Number(o.appid) === finish) r.list = r.list.map(a => (Number(a.achieved) ? a : { ...a, achieved: 1, unlocktime: Math.floor(Date.now() / 1000) }));
+        return r;
+      };
+      data.patchGame(A, { status: 'in_progress' });
+      await js(`PP.openEditor(${A})`); await sleep(1500);
+      finish = A;
+      await js(`document.getElementById('achRefreshBtn').click()`);
+      check('celebrated over the sheet', await waitFor(`return document.getElementById('celebrate').open && document.getElementById('editModal').open`, 15000));
+      await sleep(900); await shot('03-celebra-sobre-ficha');
+      await js(`document.getElementById('celebrateRating').value='88'; document.querySelector('[data-celebrate-tier="A"]').click()`); await sleep(500);
+      check('tier from the celebration', await js(`const y=new Date().getFullYear(); return ((await window.api.tierLists()).lists[y].A || []).includes(${A})`));
+      await js(`document.querySelector('.celebrateBtns [data-celebrate-close]').click()`); await sleep(1200);
+      check('rating saved and status cleared', data.getGame(A).rating === 88 && data.getGame(A).status === '', JSON.stringify([data.getGame(A).rating, data.getGame(A).status]));
+      check('not twice', await js(`return !document.getElementById('celebrate').open`));
+      check('sheet numbered', await js(`return document.querySelector('#heroStats .gold span').textContent`).then(x => /n\.º \d+/.test(x)), await js(`return document.querySelector('#heroStats .gold span').textContent`));
+      check('share button', await js(`return !document.getElementById('sharePlatBtn').hidden`));
+      await js(`document.querySelector('#editModal [value="cancel"]').click()`); await sleep(600);
+
+      // 4) With the window hidden it waits, and survives a restart of the page.
+      win.hide(); await sleep(600);
+      finish = B; await sync.syncGame(B); await sleep(900);
+      check('hidden window', await js(`return document.hidden`));
+      check('waits while hidden', await js(`return !document.getElementById('celebrate').open`));
+      win.webContents.reload(); await sleep(3500);
+      win.show(); 
+      check('shown when the window is back, even after a restart', await waitFor(`return document.getElementById('celebrate').open`, 8000));
+      await js(`document.querySelector('.celebrateX').click()`); await sleep(600);
+      check('queue empty', await js(`return localStorage.getItem('pp.celebrateQueue') === '[]'`));
+
+      // 5) A notice opens the game's sheet.
+      win.webContents.send('openGame', B); 
+      check('notice opens the sheet', await waitFor(`return document.getElementById('editModal').open`, 5000));
+      await js(`document.querySelector('#editModal [value="cancel"]').click()`); await sleep(500);
+
+      // 6) Sheet: missable first, spoiler on request, links, broken ones.
+      const C = ids[2];
+      const list = data.getAchGame(C).list;
+      const locked = Object.values(list).filter(a => !a.unlocked);
+      const rare = locked.sort((a, b) => a.globalPct - b.globalPct)[1];
+      locked[0].globalPct = 0; 
+      const hid = locked[locked.length - 1]; hid.hidden = true; hid.description = ''; hid.hiddenDesc = 'Derrota al jefe secreto.';
+      const ach = data.getAchGame(C); data.setAchGame(C, { meta: ach.meta, list }); sync.recompute(C);
+      await js(`await PP.refreshLibrary(); PP.openEditor(${C})`); await sleep(1500);
+      await js(`const r=document.querySelector('.achRow[data-api="${rare.achievementApiName}"]'); r.querySelector('[data-ach-act="tags"]').click();`); await sleep(200);
+      await js(`document.querySelector('.achRow[data-api="${rare.achievementApiName}"] [data-tag="missable"]').click()`); await sleep(700);
+      check('missable is next', await js(`return document.querySelector('#nextTarget .achRow').dataset.api === '${rare.achievementApiName}' && PP.gameById(${C}).nextAch.api === '${rare.achievementApiName}' && PP.gameById(${C}).missableLeft === 1`));
+      check('broken warning', await js(`return document.getElementById('achSuspect').textContent`).then(Boolean), await js(`return document.getElementById('achSuspect').textContent`));
+      check('spoiler hidden', await js(`return !document.getElementById('achievementsList').textContent.includes('jefe secreto')`));
+      await js(`document.querySelector('.achRow[data-api="${hid.achievementApiName}"] [data-reveal]').click()`); await sleep(300);
+      check('spoiler on request', await js(`return document.querySelector('.achRow[data-api="${hid.achievementApiName}"]').textContent.includes('jefe secreto')`));
+      await js(`document.querySelector('#nextTarget [data-ach-act="links"]').click()`); await sleep(300);
+      check('links', await js(`return [...document.querySelectorAll('#nextTarget .achLinks [data-external-url]')].length === 3`));
+      await shot('04-ficha');
+      await js(`document.querySelector('#editModal [value="cancel"]').click()`); await sleep(600);
+
+      // 7) A platinum lost to new achievements stays visible.
+      const D = await js(`return PP.logic.platinums(PP.state.library)[0].game.appid`);
+      data.patchGame(D, { achTotal: Number(data.getGame(D).achTotal) + 3 });
+      await js(`await PP.refreshLibrary(); PP.setView('plan')`); await sleep(500);
+      check('lost platinum', await js(`return [...document.querySelectorAll('.planSide h3')].some(h => h.textContent === PP.t('plan.lost'))`));
+      await shot('05-plan');
+      for (const m of ['short', 'easy', 'hard']) { await js(`document.querySelector('[data-mood="${m}"]').click()`); await sleep(150); }
+      check('moods', await js(`return document.querySelector('[data-mood="hard"]').getAttribute('aria-pressed') === 'true' && document.activeElement.dataset.mood === 'hard'`));
+      await js(`document.querySelector('.planRow').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 500, clientY: 500 }))`); await sleep(300);
+      check('status menu in the planner', await js(`return !!document.querySelector('.ctxMenu:not([hidden])')`));
+      await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      // 8) An empty view says what it is for.
+      await js(`PP.goMode('in_progress')`); await sleep(200);
+      log('empty', await js(`return document.getElementById('emptyState').hidden ? '(has games)' : document.getElementById('emptyState').textContent`));
+      // English, classic look
+      await js(`await window.api.setSettings({ language: 'english', appearance: 'classic' }); location.reload()`); await sleep(3500);
+      await js(`PP.setView('plan')`); await sleep(600); await shot('06-plan-classic-en');
+      check('no raw keys', await js(`return !/\\b(plan|plat|card|stats|empty)\\.[a-z]/i.test(document.body.innerText)`));
+      await js(`await window.api.setSettings({ language: 'spanish', appearance: 'glass' })`);
+      steam.getPlayerAchievements = orig;
+    }
+    if (SCENARIO === 'v2') {
+      // 2.0 tour (needs a library: run "fresh" first with the same PP_USER_DATA). Spanish UI.
+      await waitFor(`return PP.state.library.length > 0`);
+      await js(`await window.api.setSettings({ language: 'spanish' }); location.reload();`);
+      await sleep(2500);
+      await waitFor(`return PP.state && PP.state.library.length > 0 && PP.getLang() === 'spanish'`);
+      await waitFor(`return !!PP.state.nowPlaying`, 10000);
+      await sleep(1500);
+      log('header height', await js(`return document.getElementById('appHeader').offsetHeight`));
+      log('nav', await js(`return [...document.querySelectorAll('#sidebar .navItem')].map(b => b.textContent.trim().replace(/\s+/g,' ')).join(' | ')`));
+      log('on-accent', await js(`const s=getComputedStyle(document.documentElement); return [s.getPropertyValue('--accent'), s.getPropertyValue('--on-accent'), s.getPropertyValue('--amb')].map(x=>x.trim()).join(' ')`));
+      await shot('01-biblioteca');
+      // Command palette
+      const key = (k, o = '') => js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true ${o} }))`);
+      await key('k', ', ctrlKey: true');
+      await waitFor(`return document.getElementById('paletteModal').open`);
+      await shot('02-paleta-vacia');
+      await js(`const i=document.getElementById('paletteInput'); i.value='hol'; i.dispatchEvent(new Event('input'))`);
+      await sleep(300);
+      log('palette hol', await js(`return [...document.querySelectorAll('#paletteList .palItem')].map(b=>b.textContent.trim().replace(/\s+/g,' ')).slice(0,6).join(' | ')`));
+      await shot('03-paleta-hol');
+      await js(`document.getElementById('paletteInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+      await waitFor(`return document.getElementById('editModal').open && document.querySelectorAll('#achievementsList .achRow').length > 3`);
+      log('opened from palette', await js(`return document.getElementById('editTitle').textContent`));
+      log('rows with built pickers', await js(`return document.querySelectorAll('#achievementsList .achTagPicker[data-ready]').length + ' of ' + document.querySelectorAll('#achievementsList .achRow').length`));
+      log('tool names', await js(`return [...document.querySelectorAll('#achievementsList .achRow:first-child .achTool')].map(b=>b.getAttribute('aria-label')).join(' | ')`));
+      await js(`document.querySelector('#editModal [value="cancel"]').click()`);
+      await sleep(600);
+      // Platinum → List with the year filter
+      await js(`document.querySelector('[data-hub="platinum"]').click(); document.querySelector('[data-hubtab="list"]').click();`);
+      await sleep(700);
+      log('platinum list', await js(`return document.getElementById('viewTitle').textContent + ' · year select: ' + [...document.querySelectorAll('#yearSelect option')].map(o=>o.textContent).join('/') + ' · hidden=' + document.getElementById('yearSelect').hidden + ' · cards=' + document.querySelectorAll('#grid .card').length`));
+      await shot('07-platinos-lista');
+      await js(`document.querySelector('[data-hubtab="tierlist"]').click()`);
+      await waitFor(`return document.querySelector('#tierView .tierTile')`, 8000);
+      await sleep(900);
+      await shot('07b-platinos-tierlist');
+      await js(`document.querySelector('[data-hubtab="showcase"]').click()`);
+      await sleep(1200);
+      await shot('07c-platinos-vitrina');
+      // Tier list export in 16:9 and square
+      const tierMod = require('../src/main/tierlist');
+      for (const f of ['wide', 'square']) {
+        const png = await tierMod.renderImage({ year: new Date().getFullYear(), texts: { locale: 'es-ES', title: 'Tier list', summary: 'prueba' }, accent: '#C832A0', format: f });
+        fs.writeFileSync(path.join(OUT, `${SCENARIO}-tier-${f}.png`), png);
+        log('tier export', f, png.length);
+      }
+      // Settings: sections
+      await js(`PP.goMode('all')`);
+      await click('#settingsBtn');
+      await waitFor(`return document.getElementById('settingsModal').open`);
+      await js(`document.querySelector('[data-settab="look"]').click()`);
+      await sleep(400);
+      await shot('08-ajustes-aspecto');
+      // Gold, fixed: dark text on the buttons
+      await js(`document.querySelector('#swatches [data-color="#EAB308"]').click(); document.getElementById('accentMode').value='fixed'; document.getElementById('accentMode').dispatchEvent(new Event('change'));`);
+      await sleep(300);
+      log('gold contrast', await js(`return document.getElementById('accentContrast').textContent`));
+      await click('#saveSettingsBtn');
+      await sleep(1200);
+      log('gold on-accent', await js(`return getComputedStyle(document.documentElement).getPropertyValue('--on-accent').trim()`));
+      await shot('09-oro-fijo');
+      // Data & backups
+      await click('#settingsBtn');
+      await waitFor(`return document.getElementById('settingsModal').open`);
+      await js(`document.querySelector('[data-settab="data"]').click()`);
+      await sleep(500);
+      await click('#autoBackupRun');
+      await sleep(1200);
+      log('backup info', await js(`return document.getElementById('autoBackupInfo').textContent + ' :: ' + document.getElementById('autoBackupDirText').textContent`));
+      await shot('10-ajustes-copias');
+      // Reduce transparency + bigger interface + back to ambient magenta
+      await js(`document.querySelector('[data-settab="look"]').click(); document.querySelector('#swatches [data-color="#C832A0"]').click(); document.getElementById('accentMode').value='ambient'; document.getElementById('reduceTransparency').checked=true;`);
+      await click('#saveSettingsBtn');
+      await sleep(1200);
+      log('solid', await js(`return document.documentElement.className`));
+      await shot('11-sin-transparencia');
+      await key('=', ', ctrlKey: true');
+      await sleep(1200);
+      log('scale', await js(`return PP.state.settings.uiScale + ' zoom=' + window.devicePixelRatio`));
+      await shot('12-interfaz-110');
+      await key('0', ', ctrlKey: true');
+      await js(`await window.api.setSettings({ reduceTransparency: false }); PP.state.settings.reduceTransparency = false; PP.glass.refresh();`);
+      await sleep(1000);
+      // Shortcuts
+      await key('?');
+      await waitFor(`return document.getElementById('keysModal').open`);
+      await shot('13-atajos');
+      await js(`document.querySelector('#keysModal [value="cancel"]').click()`);
+      // Statistics hub → Recap tab with the keyboard
+      await js(`document.querySelector('[data-hub="progress"]').click()`);
+      await sleep(900);
+      await js(`const t=document.querySelector('#hubTabs [aria-selected="true"]'); t.focus(); t.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+      await sleep(1200);
+      log('hub after arrow', await js(`return PP.state.view + ' focus=' + (document.activeElement && document.activeElement.dataset.hubtab)`));
+      await shot('14-resumen');
+      // Narrow window: collapsed sidebar
+      await js(`PP.goMode('all')`);
+      win.setSize(1000, 760);
+      await sleep(1000);
+      log('narrow sidebar width', await js(`return document.getElementById('sidebar').offsetWidth`));
+      await shot('15-estrecha');
+      win.setSize(1440, 920);
+      await sleep(600);
+      // Classic look still works
+      await js(`await window.api.setSettings({ appearance: 'classic', themeAccent: '#22C55E' }); const r = await window.api.getSettings(); PP.state.settings = r.settings; PP.applyTheme(r.settings.themeAccent); PP.glass.refresh(); PP.render();`);
+      await sleep(900);
+      log('classic', await js(`return document.documentElement.className + ' on=' + getComputedStyle(document.documentElement).getPropertyValue('--on-accent').trim()`));
+      await shot('16-clasico-verde');
+      await js(`await window.api.setSettings({ appearance: 'glass', themeAccent: '#C832A0', accentMode: 'ambient' });`);
     }
   } catch (err) {
     log('E2E FAILED', err.stack);

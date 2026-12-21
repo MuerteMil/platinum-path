@@ -49,6 +49,8 @@ test('completionUpdate detects new achievements after a 100%', () => {
   assert.strictEqual(done.newAchAlert, null);
   assert.strictEqual(done.completedAtSec, 200);
   assert.strictEqual(done.justCompleted, true);
+  assert.strictEqual(done.regained, false);
+  assert.strictEqual(ach.completionUpdate({ achTotal: 12, achUnlocked: 10, completedAtSec: 100 }, { achTotal: 12, achUnlocked: 12, lastUnlockTimeSec: 200 }, 6000).regained, true);
 });
 
 const lib = [
@@ -244,7 +246,7 @@ test('a game refresh runs once at a time and notifies new achievements and 100%'
   data.init({ userData: dir, safeStorage: null });
   data.setApiKey('0123456789ABCDEF0123456789ABCDEF');
   data.setSettings({ steamId: '76561198000000000' });
-  data.createGame(7, { name: 'Seven', achTotal: 2, achUnlocked: 0 });
+  data.createGame(7, { name: 'Seven', achTotal: 2, achUnlocked: 0, status: 'in_progress' });
   data.setAchGame(7, { meta: { schemaAt: Date.now(), pctAt: Date.now(), lang: 'english' }, list: {
     A: { achievementApiName: 'A', displayName: 'A', unlocked: false },
     B: { achievementApiName: 'B', displayName: 'B', unlocked: false }
@@ -257,7 +259,8 @@ test('a game refresh runs once at a time and notifies new achievements and 100%'
   steam.getGlobalPercentages = async () => null;
   steam.downloadFile = async () => false;
   const notes = [];
-  sync.configure({ emitter: () => {}, notifier: (n) => notes.push(n) });
+  const events = [];
+  sync.configure({ emitter: (ch, x) => events.push([ch, x]), notifier: (n) => notes.push(n) });
   try {
     const [r1, r2] = await Promise.all([sync.syncGame(7), sync.syncGame(7)]);
     assert.strictEqual(calls, 1);          // second call reused the first
@@ -268,10 +271,20 @@ test('a game refresh runs once at a time and notifies new achievements and 100%'
     const r3 = await sync.syncGame(7);
     assert.strictEqual(r3.completed, true);
     assert.deepStrictEqual(notes.map(n => n.kind), ['unlocked', 'completed']);
+    // 2.1: the window is told from here, whoever asked for the refresh; notices name the achievement
+    assert.deepStrictEqual(events.filter(e => e[0] === 'celebrate').map(e => e[1]), [{ appid: 7, name: 'Seven', again: false }]);
+    assert.deepStrictEqual(events.filter(e => e[0] === 'unlocked').map(e => e[1]), [{ appid: 7, count: 1, name: 'A', pct: null, game: 'Seven' }]);
+    assert.strictEqual(notes[0].appid, 7);
+    assert.strictEqual(data.getGame(7).status, ''); // a finished game is no longer "playing"
     // quiet refresh (no notification) when asked
     achieved = { A: 1, B: 1 };
     await sync.syncGame(7, { notify: false });
     assert.strictEqual(notes.length, 2);
+    // 2.1: a "no stats" answer never wipes the progress of a game that has achievements
+    steam.getPlayerAchievements = async () => ({ noStats: true, list: [] });
+    await sync.syncGame(7);
+    assert.strictEqual(data.getGame(7).achTotal, 2);
+    assert.strictEqual(data.getGame(7).achUnlocked, 2);
   } finally {
     Object.assign(steam, orig);
   }
@@ -474,4 +487,79 @@ test('sync stores sets, never celebrates a 100% that only comes from the new rul
     Object.assign(steam, orig);
     steam._setFetch((...args) => fetch(...args));
   }
+});
+
+test('art images: only Steam image hosts over https, only images, as data URLs', async () => {
+  const steam = require('../src/main/steam');
+  const seen = [];
+  const reply = (type, bytes = 10) => ({ ok: true, status: 200, headers: { get: () => type }, arrayBuffer: async () => new Uint8Array(bytes).buffer });
+  steam._setFetch(async (url) => { seen.push(url); return /\.html/.test(url) ? reply('text/html') : /big/.test(url) ? reply('image/jpeg', 4 * 1024 * 1024) : reply('image/jpeg; charset=binary'); });
+  try {
+    const ok = await steam.imageDataUrl('https://cdn.cloudflare.steamstatic.com/steam/apps/620/header.jpg');
+    assert.match(ok, /^data:image\/jpeg;base64,/);
+    assert.ok(await steam.imageDataUrl('https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/abc/header.jpg?t=1'));
+    assert.strictEqual(await steam.imageDataUrl('http://cdn.cloudflare.steamstatic.com/steam/apps/620/header.jpg'), null);
+    assert.strictEqual(await steam.imageDataUrl('https://evil.example.com/steamstatic.com/a.jpg'), null);
+    assert.strictEqual(await steam.imageDataUrl('https://steamstatic.com.evil.net/a.jpg'), null);
+    assert.strictEqual(await steam.imageDataUrl('file:///etc/passwd'), null);
+    assert.strictEqual(await steam.imageDataUrl('https://cdn.cloudflare.steamstatic.com/page.html'), null);
+    assert.strictEqual(await steam.imageDataUrl('https://cdn.cloudflare.steamstatic.com/big.jpg'), null);
+    assert.strictEqual(seen.length, 4, 'refused hosts are never fetched');
+  } finally {
+    steam._setFetch((...a) => fetch(...a));
+  }
+});
+
+test('settings: look and accent mode are validated', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-glass-'));
+  delete require.cache[require.resolve('../src/main/data')];
+  const data = require('../src/main/data');
+  data.init({ userData: dir, safeStorage: null });
+  assert.strictEqual(data.getSettings().appearance, 'glass');
+  assert.strictEqual(data.getSettings().accentMode, 'ambient'); // 2.0 default
+  data.setSettings({ appearance: 'classic', accentMode: 'fixed' });
+  assert.strictEqual(data.getSettings().appearance, 'classic');
+  assert.strictEqual(data.getSettings().accentMode, 'fixed');
+  data.setSettings({ appearance: 'neon', accentMode: '<x>' }); // unknown values fall back to the defaults
+  assert.strictEqual(data.getSettings().appearance, 'glass');
+  assert.strictEqual(data.getSettings().accentMode, 'ambient');
+  data.setSettings({ accentMode: 'game' });
+  assert.strictEqual(data.getSettings().accentMode, 'game');
+});
+
+test('tier lists: one per year, each game once, kept in backups', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-tier-'));
+  delete require.cache[require.resolve('../src/main/data')];
+  const data = require('../src/main/data');
+  data.init({ userData: dir, safeStorage: null });
+  assert.deepStrictEqual(data.getTierLists(), {});
+  const saved = data.setTierList(2026, { S: [620, '504230', 620, -1, 'x'], A: [504230, 40800], Z: [1], F: 'nope' });
+  assert.deepStrictEqual(saved, { S: [620, 504230], A: [40800], B: [], C: [], D: [], F: [] });
+  data.setTierList(2025, { D: [1] });
+  assert.deepStrictEqual(Object.keys(data.getTierLists()).sort(), ['2025', '2026']);
+  assert.strictEqual(data.setTierList(1700, { S: [1] }), null);
+  assert.strictEqual(data.setTierList('<x>', { S: [1] }), null);
+  data.setTierList(2025, {}); // an empty list is removed
+  assert.deepStrictEqual(Object.keys(data.getTierLists()), ['2026']);
+  const backup = JSON.parse(JSON.stringify(data.exportPayload()));
+  assert.deepStrictEqual(backup.tierLists['2026'].S, [620, 504230]);
+  data.setTierList(2026, {});
+  const parsed = data.parseBackup({ ...backup, tierLists: { ...backup.tierLists, 99999: { S: [1] }, 2024: { S: [7, 7] } } });
+  assert.ok(parsed.ok);
+  parsed.apply();
+  assert.deepStrictEqual(data.getTierLists()['2026'].S, [620, 504230]);
+  assert.deepStrictEqual(data.getTierLists()['2024'].S, [7]);
+  assert.ok(!data.getTierLists()['99999']);
+});
+
+test('tier list image: rows in order, names escaped, unknown games left out', () => {
+  const { _buildHtml } = require('../src/main/tierlist');
+  const games = new Map([[1, { appid: 1, name: '<b>One</b>', coverUrl: 'https://cdn.cloudflare.steamstatic.com/steam/apps/1/header.jpg' }], [2, { appid: 2, name: 'Two', coverUrl: '' }]]);
+  const html = _buildHtml({ year: 2026, tiers: { S: [2], A: [1, 99], F: [] }, games, texts: { title: 'Tier list', summary: '2 de 2' }, accent: '#123456' });
+  const order = ['S', 'A', 'B', 'C', 'D', 'F'].map(k => html.indexOf(`>${k}</div>`));
+  assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])));
+  assert.ok(html.includes('&lt;b&gt;One&lt;/b&gt;') && !html.includes('<b>One</b>'));
+  assert.ok(html.includes('steam/apps/2/header.jpg'));
+  assert.ok(!html.includes('data-appid="99"'));
+  assert.ok(html.indexOf('data-appid="2"') < html.indexOf('data-appid="1"'));
 });

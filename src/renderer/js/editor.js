@@ -10,7 +10,10 @@
   let sets = [];            // Steam achievement sets with progress (empty when the game has none)
   let collections = [];     // being edited in "My data"
   let openSeq = 0;
-  let initialForm = '';     // snapshot of "My data" to detect unsaved changes
+  let revealed = new Set(); // hidden achievements whose description was asked for (this visit only)
+  let lastSaved = '';       // 2.0: "My data" saves itself; this is what was saved last
+  let saveTimer = null;
+  let saveChain = Promise.resolve();
 
   const GENRES = {
     spanish: ['Plataformas', 'Plataformas de precisión', 'Metroidvania', 'Roguelike', 'Roguelite', 'Deckbuilder', 'RPG', 'Acción', 'Aventura', 'Puzzle', 'Estrategia', 'Soulslike', 'FPS', 'Simulación', 'Carreras', 'Ritmo', 'Terror', 'Indie', 'Casual'],
@@ -78,8 +81,11 @@
       stats.push(`<div class="hStat" id="hltbStat"><span>${escapeHtml(t('hltb.label'))}</span><b>${hl}</b>${left != null ? `<small>${escapeHtml(left > 0 ? t('hltb.left', { h: fmtNum(left, 0) }) : t('hltb.over'))}</small>` : ''}</div>`);
     }
     if (Number(g.setsTotal) >= 2) stats.push(`<div class="hStat"><span>${escapeHtml(t('hero.sets'))}</span><b>${Number(g.setsDone) || 0}/${Number(g.setsTotal)}</b></div>`);
-    if (done && g.completedAtSec) stats.push(`<div class="hStat gold"><span>${escapeHtml(t('hero.completed'))}</span><b>💎 ${escapeHtml(fmtDate(g.completedAtSec * 1000, false))}</b></div>`);
+    const no = done ? PP.platinumNo(g.appid) : null;
+    if (done && g.completedAtSec) stats.push(`<div class="hStat gold"><span>${escapeHtml(no ? t('plat.no', { n: fmtNum(no) }) : t('hero.completed'))}</span><b>${PP.icon('gem')} ${escapeHtml(fmtDate(g.completedAtSec * 1000, false))}</b></div>`);
+    if (L.isLost(g)) stats.push(`<div class="hStat"><span>${escapeHtml(t('card.wasDone'))}</span><b>${escapeHtml(fmtDate(g.completedAtSec * 1000, false))}</b></div>`);
     $('heroStats').innerHTML = stats.join('');
+    $('sharePlatBtn').hidden = !done;
     $('hltbLinkBtn').hidden = !(g.hltb && g.hltb.id);
   }
 
@@ -91,7 +97,7 @@
     for (const c of collections) {
       const el = document.createElement('span');
       el.className = 'chip';
-      el.innerHTML = `${escapeHtml(c)} <button type="button" data-remove-col="${escapeHtml(c)}" aria-label="×">×</button>`;
+      el.innerHTML = `${escapeHtml(c)} <button type="button" data-remove-col="${escapeHtml(c)}" aria-label="${escapeHtml(t('edit.removeCollection', { c }))}">${PP.icon('close')}</button>`;
       box.insertBefore(el, input);
     }
   }
@@ -109,7 +115,8 @@
     $('collectionInput').value = '';
     renderCollections();
     fillHints(g);
-    initialForm = formSnapshot();
+    lastSaved = formSnapshot();
+    setSaveState('');
 
     const desc = $('editDescription');
     desc.textContent = g.description || '';
@@ -117,7 +124,7 @@
 
     const alert = $('editAlert');
     if (g.newAchAlert) {
-      alert.innerHTML = `<span>⚠ ${escapeHtml(t('edit.newAchAlert', { n: g.newAchAlert.added || 1 }))}</span> <button class="btn small" type="button" id="dismissAlertBtn">${escapeHtml(t('edit.dismiss'))}</button>`;
+      alert.innerHTML = `<span>${PP.icon('alert')} ${escapeHtml(t('edit.newAchAlert', { n: g.newAchAlert.added || 1 }))}</span> <button class="btn small" type="button" id="dismissAlertBtn">${escapeHtml(t('edit.dismiss'))}</button>`;
       alert.hidden = false;
     } else {
       alert.hidden = true;
@@ -147,12 +154,62 @@
       notes: $('editNotes').value.trim()
     };
   }
-  function formSnapshot() { return JSON.stringify({ ...readForm(), pendingCollection: $('collectionInput').value.trim() }); }
-  function isDirty() { return !!current && initialForm !== '' && formSnapshot() !== initialForm; }
+  function formSnapshot() { return JSON.stringify(readForm()); }
 
   function switchTab(tab) {
-    document.querySelectorAll('[data-sheettab]').forEach(b => b.classList.toggle('on', b.dataset.sheettab === tab));
+    document.querySelectorAll('[data-sheettab]').forEach(b => {
+      const on = b.dataset.sheettab === tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
     document.querySelectorAll('[data-sheetpane]').forEach(p => { p.hidden = p.dataset.sheetpane !== tab; });
+  }
+
+  // ---------- 2.0: "My data" saves itself ----------
+  function setSaveState(state) {
+    const el = $('saveState');
+    el.className = `saveState ${state === 'ok' ? 'ok' : state === 'err' ? 'err' : ''}`;
+    el.textContent = state === 'pending' ? t('edit.saving') : state === 'ok' ? `✓ ${t('edit.savedShort')}` : state === 'err' ? t('edit.saveFailed') : '';
+  }
+  function scheduleSave(ms = 700) {
+    if (!current) return;
+    if (formSnapshot() === lastSaved) return;
+    setSaveState('pending');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { saveTimer = null; saveNow(); }, ms);
+  }
+  /** Saves "My data" if it changed. Saves run one after another. */
+  function saveNow() {
+    clearTimeout(saveTimer); saveTimer = null;
+    const appid = current;
+    saveChain = saveChain.then(async () => {
+      const g = PP.gameById(appid);
+      if (!g || appid !== current) return;
+      const snap = formSnapshot();
+      if (snap === lastSaved) { setSaveState(''); return; }
+      const form = readForm();
+      const patch = { appid, ...form };
+      // Lock genres only when the user actually changed them, so the store can still
+      // fill them in for a game that was saved before its details arrived.
+      if (form.genrePrimary !== (g.genrePrimary || '') || form.genreSecondary !== (g.genreSecondary || '')) patch.genreLocked = true;
+      const res = await window.api.updateGame(patch);
+      if (res && res.ok && res.game) {
+        lastSaved = snap;
+        replaceInLibrary({ ...res.game, hltb: res.game.hltb || g.hltb });
+        if (appid === current) { renderHero(PP.gameById(appid)); setSaveState('ok'); }
+        PP.render();
+      } else if (appid === current) {
+        setSaveState('err');
+        PP.toast(PP.errorText(res && res.error), 'error');
+      }
+    }).catch(() => { if (appid === current) setSaveState('err'); });
+    return saveChain;
+  }
+  /** Before closing: a collection still being typed is added, then everything is saved. */
+  async function flushSave() {
+    if (!current) return;
+    if ($('collectionInput').value.trim()) addCollectionFromInput();
+    if (saveTimer || formSnapshot() !== lastSaved) await saveNow(); else await saveChain;
   }
 
   function replaceInLibrary(game) {
@@ -163,8 +220,12 @@
   async function open(appid, { tab = 'ach' } = {}) {
     const g = PP.gameById(appid);
     if (!g) return;
+    // Anything typed in "My data" in the last second is saved before the sheet is refilled
+    // (also when the same game is opened again, e.g. from the command palette).
+    if ($('editModal').open && current) await flushSave();
     current = Number(appid);
     const seq = ++openSeq;
+    if (PP.glass) PP.glass.focus(current);
     fillSuggestions();
     TAGS.fillFilterSelect($('achFilter'));
     renderHero(g);
@@ -172,6 +233,7 @@
     switchTab(tab);
     achievements = [];
     sets = [];
+    revealed = new Set();
     $('achSearch').value = '';
     $('achSet').value = 'all';
     $('achievementsList').innerHTML = `<div class="muted pad">${escapeHtml(t('common.loading'))}</div>`;
@@ -182,6 +244,7 @@
     loadHltb(seq);
     await loadAchievements(false, seq);
   }
+
 
   async function loadHltb(seq) {
     const g = PP.gameById(current);
@@ -292,8 +355,12 @@
     const nc = { archived: 0, dlc: 0, user: 0 };
     for (const a of achievements) { const r = notCounted(a); if (r in nc) nc[r]++; }
     const parts = Object.entries(nc).filter(([, n]) => n > 0).map(([k, n]) => t(`ach.nc.${k}`, { n }));
-    $('achNotice').innerHTML = parts.length ? `ⓘ ${escapeHtml(t('ach.notCounted', { list: parts.join(' · ') }))}` : '';
+    $('achNotice').innerHTML = parts.length ? `${PP.icon('info')} ${escapeHtml(t('ach.notCounted', { list: parts.join(' · ') }))}` : '';
     $('achNotice').hidden = !parts.length;
+
+    const suspect = live.filter(a => !a.unlocked && L.isSuspect(a)).length;
+    $('achSuspect').innerHTML = suspect ? `${PP.icon('alert')}<span>${escapeHtml(t('ach.suspect', { n: suspect }))}</span>` : '';
+    $('achSuspect').hidden = !suspect;
 
     if (!achievements.length) {
       list.innerHTML = `<div class="muted pad">${escapeHtml(g.noStats ? t('ach.noStats') : t('ach.notSynced'))}</div>`;
@@ -303,7 +370,7 @@
 
     const f = $('achFilter').value;
     const s = $('achSort').value;
-    const term = $('achSearch').value.trim().toLowerCase();
+    const term = L.norm($('achSearch').value).trim();
     const setSel = hasSets() ? $('achSet').value : 'all';
     let items = achievements.slice();
     if (setSel !== 'all') items = items.filter(a => (Number(a.groupId) || 0) === Number(setSel));
@@ -313,20 +380,20 @@
     if (f === 'hidden') items = items.filter(a => a.hidden);
     if (f.startsWith('tag:')) items = items.filter(a => tagsOf(a).includes(f.slice(4)));
     if (f === 'noted') items = items.filter(a => (a.userNote || '').trim());
-    if (term) items = items.filter(a => `${a.displayName} ${a.description} ${a.userNote || ''}`.toLowerCase().includes(term));
+    if (term) items = items.filter(a => L.norm(`${a.displayName} ${a.description} ${a.userNote || ''}`).includes(term));
 
     const pctOf = (a) => (a.globalPct == null ? -1 : a.globalPct);
     if (s === 'easy') items.sort((a, b) => (a.unlocked - b.unlocked) || (pctOf(b) - pctOf(a)));
     if (s === 'rare') items.sort((a, b) => (pctOf(a) < 0) - (pctOf(b) < 0) || pctOf(a) - pctOf(b));
     if (s === 'recent') items.sort((a, b) => (b.unlockTimeSec || 0) - (a.unlockTimeSec || 0));
 
-    // Next target: most common locked achievement still on Steam.
-    const next = live.filter(a => !a.unlocked && (setSel === 'all' || (Number(a.groupId) || 0) === Number(setSel)))
-      .sort((a, b) => pctOf(b) - pctOf(a))[0];
+    // Next target: same rule as the card (missable first, then the most common one).
+    const pick = L.pickNext(live.filter(a => !a.unlocked && (setSel === 'all' || (Number(a.groupId) || 0) === Number(setSel))));
+    const next = pick && pick.ach;
     const showNext = next && (f === 'all' || f === 'locked') && !term;
     if (showNext) items = items.filter(a => a !== next);
     $('nextTarget').innerHTML = showNext
-      ? `<div class="nextTarget"><div class="nextLabel">🎯 ${escapeHtml(t('ach.next'))} <span class="muted">— ${escapeHtml(t('ach.nextHint'))}</span></div>${rowHTML(next, true)}</div>`
+      ? `<div class="nextTarget"><div class="nextLabel">${PP.icon(pick.missable ? 'alert' : 'target')} ${escapeHtml(t('ach.next'))} <span class="muted">— ${escapeHtml(t(pick.missable ? 'ach.nextMissable' : 'ach.nextHint'))}</span></div>${rowHTML(next, true)}</div>`
       : '';
 
     // Achievements that count go first; archived / not counted ones at the end of their list.
@@ -358,7 +425,11 @@
   function rowHTML(a, isNext) {
     const icon = safeUrl(iconFor(a));
     const fallback = safeUrl(a.unlocked ? a.iconUrl : (a.iconGrayUrl || a.iconUrl));
-    const desc = a.description || (a.hidden ? t('ach.hiddenDesc') : '');
+    // A hidden achievement still locked: its description is a spoiler, so it is shown on request.
+    const secret = a.hidden && !a.unlocked && !revealed.has(a.achievementApiName);
+    const known = a.description || a.hiddenDesc || '';
+    const desc = secret || !known ? (a.hidden && !known ? t('ach.hiddenDesc') : '') : known;
+    const reveal = secret && known ? `<button type="button" class="revealBtn" data-reveal>${PP.icon('eye')}<span>${escapeHtml(t('ach.reveal'))}</span></button>` : '';
     const tags = tagsOf(a);
     const badges = [];
     badges.push(a.unlocked
@@ -372,31 +443,65 @@
     for (const tg of tags) badges.push(TAGS.badgeHTML(tg));
     if (why === 'removed') badges.push(`<span class="achBadge">${escapeHtml(t('ach.removed'))}</span>`);
     const api = escapeHtml(a.achievementApiName);
-    const tagPicker = TAGS.all().map(tg => TAGS.toggleHTML(tg, tags.includes(tg))).join('') +
-      `<button type="button" class="tagToggle addTag" data-new-tag title="${escapeHtml(t('tags.newTitle'))}">＋ ${escapeHtml(t('tags.new'))}</button>` +
-      `<button type="button" class="tagToggle manageTag" data-manage-tags title="${escapeHtml(t('tags.manage'))}" aria-label="${escapeHtml(t('tags.manage'))}">⚙</button>` +
-      `<span class="newTagForm" hidden>
-        <input type="text" class="tagIconInput" data-new-tag-icon maxlength="16" placeholder="${escapeHtml(t('tags.iconPh'))}" title="${escapeHtml(t('tags.iconTitle'))}" aria-label="Emoji"/>
-        <input type="text" data-new-tag-name maxlength="24" placeholder="${escapeHtml(t('tags.namePh'))}" aria-label="${escapeHtml(t('tags.namePh'))}"/>
-        <button type="button" class="btn small primary" data-new-tag-save>${escapeHtml(t('tags.create'))}</button>
-      </span>`;
+    const name = a.displayName || a.achievementApiName;
+    // 2.0: the tag picker and the note editor are built when opened, not for every row
+    // (games with hundreds of achievements opened much slower).
     return `
       <div class="achRow ${a.unlocked ? 'unlocked' : 'locked'} ${isNext ? 'next' : ''} ${why ? 'notCounted' : ''}" data-api="${api}">
         <img class="achIcon ${!a.unlocked && !a.localGrayIconUrl && !a.iconGrayUrl ? 'noGray' : ''}" src="${icon}" ${fallback && fallback !== icon ? `data-fallback="${fallback}"` : ''} alt="" loading="lazy"/>
         <div class="achMeta">
-          <div class="achName">${escapeHtml(a.displayName || a.achievementApiName)}</div>
-          ${desc ? `<div class="achDesc muted">${escapeHtml(desc)}</div>` : ''}
+          <div class="achName">${escapeHtml(name)}</div>
+          ${desc ? `<div class="achDesc muted">${escapeHtml(desc)}</div>` : ''}${reveal}
           <div class="achBadges">${badges.join('')}</div>
-          ${a.userNote ? `<div class="achNoteText">📝 ${escapeHtml(a.userNote)}</div>` : ''}
-          <div class="achTagPicker" hidden>${tagPicker}</div>
-          <div class="achNoteEdit" hidden><textarea data-ach-note placeholder="${escapeHtml(t('ach.notePh'))}">${escapeHtml(a.userNote || '')}</textarea></div>
+          ${a.userNote ? `<div class="achNoteText">${PP.icon('note')}<span>${escapeHtml(a.userNote)}</span></div>` : ''}
+          <div class="achLinks" hidden></div>
+          <div class="achTagPicker" hidden></div>
+          <div class="achNoteEdit" hidden></div>
         </div>
         <div class="achTools">
-          <button type="button" class="achTool ${tags.length ? 'on' : ''}" data-ach-act="tags" title="${escapeHtml(t('ach.tags'))}">🏷</button>
-          <button type="button" class="achTool ${a.userNote ? 'on' : ''}" data-ach-act="note" title="${escapeHtml(t('ach.note'))}">✎</button>
-          ${why === 'removed' || why === 'archived' ? '' : `<button type="button" class="achTool ${a.excluded ? 'on off' : ''}" data-ach-act="exclude" title="${escapeHtml(a.excluded ? t('ach.include') : t('ach.exclude'))}" aria-pressed="${a.excluded ? 'true' : 'false'}">⊘</button>`}
+          <button type="button" class="achTool" data-ach-act="links" title="${escapeHtml(t('ach.links'))}" aria-label="${escapeHtml(t('ach.linksFor', { name }))}" aria-expanded="false">${PP.icon('search')}</button>
+          <button type="button" class="achTool ${tags.length ? 'on' : ''}" data-ach-act="tags" title="${escapeHtml(t('ach.tags'))}" aria-label="${escapeHtml(t('ach.tagsFor', { name }))}" aria-expanded="false">${PP.icon('tag')}</button>
+          <button type="button" class="achTool ${a.userNote ? 'on' : ''}" data-ach-act="note" title="${escapeHtml(t('ach.note'))}" aria-label="${escapeHtml(t('ach.noteFor', { name }))}" aria-expanded="false">${PP.icon('note')}</button>
+          ${why === 'removed' || why === 'archived' ? '' : `<button type="button" class="achTool ${a.excluded ? 'on off' : ''}" data-ach-act="exclude" title="${escapeHtml(a.excluded ? t('ach.include') : t('ach.exclude'))}" aria-label="${escapeHtml(t('ach.excludeFor', { name }))}" aria-pressed="${a.excluded ? 'true' : 'false'}">${PP.icon('ban')}</button>`}
         </div>
       </div>`;
+  }
+
+  function tagPickerHTML(a) {
+    const tags = tagsOf(a);
+    return TAGS.all().map(tg => TAGS.toggleHTML(tg, tags.includes(tg))).join('') +
+      `<button type="button" class="tagToggle addTag" data-new-tag title="${escapeHtml(t('tags.newTitle'))}">＋ ${escapeHtml(t('tags.new'))}</button>` +
+      `<button type="button" class="tagToggle manageTag" data-manage-tags title="${escapeHtml(t('tags.manage'))}" aria-label="${escapeHtml(t('tags.manage'))}">${PP.icon('settings')}</button>` +
+      `<span class="newTagForm" hidden>
+        <input type="text" class="tagIconInput" data-new-tag-icon maxlength="16" placeholder="${escapeHtml(t('tags.iconPh'))}" title="${escapeHtml(t('tags.iconTitle'))}" aria-label="${escapeHtml(t('tags.iconTitle'))}"/>
+        <input type="text" data-new-tag-name maxlength="24" placeholder="${escapeHtml(t('tags.namePh'))}" aria-label="${escapeHtml(t('tags.namePh'))}"/>
+        <button type="button" class="btn small primary" data-new-tag-save>${escapeHtml(t('tags.create'))}</button>
+      </span>`;
+  }
+  /** 2.1: where to look up how to get an achievement. The searches use the name of the game too. */
+  function linksHTML(a) {
+    const g = PP.gameById(current) || {};
+    const name = a.displayName || a.achievementApiName;
+    const q = encodeURIComponent(`${g.name || ''} "${name}" ${t('ach.linkQuery')}`.trim());
+    const link = (url, label) => `<button type="button" class="btn small" data-external-url="${escapeHtml(url)}">${escapeHtml(label)} ${PP.icon('external')}</button>`;
+    return link(`https://steamcommunity.com/app/${Number(current)}/guides/?searchText=${encodeURIComponent(name)}`, t('ach.linkGuides'))
+      + link(`https://www.youtube.com/results?search_query=${q}`, t('ach.linkVideo'))
+      + link(`https://duckduckgo.com/?q=${q}`, t('ach.linkWeb'));
+  }
+  function noteEditHTML(a) {
+    return `<textarea data-ach-note placeholder="${escapeHtml(t('ach.notePh'))}" aria-label="${escapeHtml(t('ach.noteFor', { name: a.displayName || a.achievementApiName }))}">${escapeHtml(a.userNote || '')}</textarea>`;
+  }
+  /** Fills a row's picker or note editor the first time it is opened. */
+  function ensurePanel(row, kind) {
+    const box = row.querySelector({ tags: '.achTagPicker', links: '.achLinks', note: '.achNoteEdit' }[kind]);
+    if (!box) return null;
+    if (!box.dataset.ready) {
+      const a = achievements.find(x => x.achievementApiName === row.dataset.api);
+      if (!a) return box;
+      box.innerHTML = kind === 'tags' ? tagPickerHTML(a) : kind === 'links' ? linksHTML(a) : noteEditHTML(a);
+      box.dataset.ready = '1';
+    }
+    return box;
   }
 
   async function updateAch(apiName, patch) {
@@ -411,8 +516,10 @@
   }
 
   function reopenPicker(api) {
-    const box = $('editModal').querySelector(`.achRow[data-api="${CSS.escape(api)}"] .achTagPicker`);
-    if (box) box.hidden = false; // keep the picker open after re-rendering
+    const row = $('editModal').querySelector(`.achRow[data-api="${CSS.escape(api)}"]`);
+    if (!row) return null;
+    const box = ensurePanel(row, 'tags'); // keep the picker open after re-rendering
+    if (box) { box.hidden = false; const b = row.querySelector('[data-ach-act="tags"]'); if (b) b.setAttribute('aria-expanded', 'true'); }
     return box;
   }
 
@@ -443,35 +550,16 @@
     renderCollections();
   }
 
-  async function save() {
-    const g = PP.gameById(current);
-    if (!g) return;
-    if ($('collectionInput').value.trim()) addCollectionFromInput();
-    const form = readForm();
-    const patch = { appid: current, ...form };
-    // Lock genres only when the user actually changed them, so the store can still
-    // fill them in for a game that was saved before its details arrived.
-    if (form.genrePrimary !== (g.genrePrimary || '') || form.genreSecondary !== (g.genreSecondary || '')) patch.genreLocked = true;
-    const res = await window.api.updateGame(patch);
-    if (res && res.ok) {
-      PP.toast(t('edit.saved'), 'ok', 2000);
-      initialForm = '';
-      $('editModal').close();
-      await PP.refreshLibrary();
-      PP.render();
-    } else {
-      PP.toast(PP.errorText(res && res.error), 'error');
-    }
-  }
-
   async function remove() {
     const g = PP.gameById(current);
     if (!g) return;
     const name = g.name || `App ${g.appid}`;
     const ok = await PP.confirmDialog(t('edit.deleteConfirm', { name }), t('common.delete'));
     if (!ok) return;
+    clearTimeout(saveTimer); saveTimer = null;
     await window.api.removeGame(current);
-    initialForm = '';
+    lastSaved = '';
+    current = null;
     $('editModal').close();
     PP.toast(t('edit.deleted', { name }), 'ok');
     await PP.refreshLibrary();
@@ -479,24 +567,26 @@
   }
 
   function bind() {
-    $('saveGameBtn').addEventListener('click', save);
     $('deleteGameBtn').addEventListener('click', remove);
-    $('editModal').addEventListener('close', () => { document.body.classList.remove('modalOpen'); openSeq++; initialForm = ''; });
+    $('editModal').addEventListener('close', () => { document.body.classList.remove('modalOpen'); openSeq++; });
 
-    // Closing with Esc, ✕ or "Close" asks first if "My data" has unsaved changes.
-    let asking = false;
-    const guardedClose = async () => {
-      if (asking) return;
-      if (!isDirty()) { $('editModal').close(); return; }
-      asking = true;
-      const discard = await PP.confirmDialog(t('edit.unsaved'), t('edit.discard'));
-      asking = false;
-      if (discard) { initialForm = ''; $('editModal').close(); }
+    // Closing with Esc or ✕ saves "My data" first (2.0: there is no Save button any more).
+    let closing = false;
+    const closeSheet = async () => {
+      if (closing) return;
+      closing = true;
+      try { await flushSave(); } finally { closing = false; }
+      if ($('editModal').open) $('editModal').close();
     };
-    $('editModal').addEventListener('cancel', (e) => { e.preventDefault(); guardedClose(); });
+    $('editModal').addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
     $('editForm').addEventListener('submit', (e) => {
-      if (e.submitter && e.submitter.value === 'cancel') { e.preventDefault(); guardedClose(); }
+      if (e.submitter && e.submitter.value === 'cancel') { e.preventDefault(); closeSheet(); }
     });
+    // Any change in "My data" saves after a short pause (typing in the collection box does not:
+    // a collection is added with Enter or a comma).
+    const dataPane = $('editModal').querySelector('[data-sheetpane="data"]');
+    dataPane.addEventListener('input', (e) => { if (e.target.id !== 'collectionInput') scheduleSave(900); });
+    dataPane.addEventListener('change', (e) => { if (e.target.id !== 'collectionInput') scheduleSave(200); });
     document.querySelectorAll('[data-sheettab]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.sheettab)));
     $('achFilter').addEventListener('change', renderAchievements);
     $('achSet').addEventListener('change', renderAchievements);
@@ -518,6 +608,7 @@
     try { const s = localStorage.getItem('pp.achSort'); if (s) $('achSort').value = s; } catch {}
 
     document.querySelectorAll('[data-game-link]').forEach(b => b.addEventListener('click', () => PP.openLink(b.dataset.gameLink, current)));
+    $('sharePlatBtn').addEventListener('click', (e) => PP.sharePlatinum(current, e.currentTarget));
     $('hltbLinkBtn').addEventListener('click', () => {
       const g = PP.gameById(current);
       if (g && g.hltb && g.hltb.id) window.api.openExternal(`https://howlongtobeat.com/game/${Number(g.hltb.id)}`);
@@ -525,13 +616,13 @@
 
     // Collections chip input
     $('collectionInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCollectionFromInput(); }
-      if (e.key === 'Backspace' && !e.target.value && collections.length) { collections.pop(); renderCollections(); }
+      if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCollectionFromInput(); scheduleSave(150); }
+      if (e.key === 'Backspace' && !e.target.value && collections.length) { collections.pop(); renderCollections(); scheduleSave(400); }
     });
-    $('collectionInput').addEventListener('change', () => { if ($('collectionInput').value.trim()) addCollectionFromInput(); });
+    $('collectionInput').addEventListener('change', () => { if ($('collectionInput').value.trim()) { addCollectionFromInput(); scheduleSave(150); } });
     $('collectionChips').addEventListener('click', (e) => {
       const b = e.target.closest('[data-remove-col]');
-      if (b) { collections = collections.filter(c => c !== b.dataset.removeCol); renderCollections(); return; }
+      if (b) { collections = collections.filter(c => c !== b.dataset.removeCol); renderCollections(); scheduleSave(150); return; }
       $('collectionInput').focus();
     });
 
@@ -568,6 +659,15 @@
       }
       const saveBtn = e.target.closest('[data-new-tag-save]');
       if (saveBtn) { await createTagFor(saveBtn.closest('.achRow')); return; }
+      const rev = e.target.closest('[data-reveal]');
+      if (rev) {
+        const api = rev.closest('.achRow').dataset.api;
+        revealed.add(api);
+        const at = $('editModal').querySelector('.sheetBody').scrollTop;
+        renderAchievements();
+        $('editModal').querySelector('.sheetBody').scrollTop = at;
+        return;
+      }
       const btn = e.target.closest('[data-ach-act]');
       if (!btn) return;
       const row = btn.closest('.achRow');
@@ -579,9 +679,12 @@
         renderAchievements();
         return;
       }
-      const box = row.querySelector(btn.dataset.achAct === 'tags' ? '.achTagPicker' : '.achNoteEdit');
+      const box = ensurePanel(row, btn.dataset.achAct);
+      if (!box) return;
       box.hidden = !box.hidden;
+      btn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
       if (!box.hidden && btn.dataset.achAct === 'note') box.querySelector('textarea').focus();
+      if (!box.hidden && btn.dataset.achAct === 'tags') { const first = box.querySelector('[data-tag]'); if (first) first.focus(); }
     });
     panel.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
@@ -613,5 +716,5 @@
     });
   }
 
-  Object.assign(PP, { openEditor: open, bindEditor: bind, tagsOf });
+  Object.assign(PP, { openEditor: open, bindEditor: bind, tagsOf, flushSheet: flushSave });
 })(window.PP);

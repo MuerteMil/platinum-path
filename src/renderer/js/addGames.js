@@ -7,13 +7,13 @@
   let loaded = false;
 
   function visibleOwned() {
-    const term = $('ownedSearch').value.trim().toLowerCase();
+    const term = PP.logic.norm($('ownedSearch').value).trim();
     const onlyStats = $('ownedOnlyStats').checked;
     const hideAdded = $('ownedHideAdded').checked;
     const showIgnored = $('ownedShowIgnored').checked;
     return owned
       .filter(g => showIgnored || !g.ignored)
-      .filter(g => !term || g.name.toLowerCase().includes(term))
+      .filter(g => !term || PP.logic.norm(g.name).includes(term))
       .filter(g => !onlyStats || g.hasStats)
       .filter(g => !hideAdded || !g.inLibrary)
       .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));

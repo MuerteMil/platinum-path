@@ -8,6 +8,8 @@ It is built as a **100% local, offline-first tool**, giving you full control ove
 
 ## ✨ Features
 
+- **New in 2.1:** *Next platinum* (which 100% to go for, and why), yearly goal pace, numbered platinums, a full celebration, share image of a single platinum, records, guide links per achievement
+- **New in 2.0:** command palette (Ctrl+K), keyboard shortcuts, automatic daily backups, next target on every card, interface size and reduce transparency, tier list images in 16:9 and square
 - Import games from your Steam library (or add any game by name / AppID)
 - Achievement progress, 100% tracking and "Almost 100%" detection
 - **Estimated 100% difficulty** from global achievement rarity (your manual value always wins)
@@ -18,8 +20,9 @@ It is built as a **100% local, offline-first tool**, giving you full control ove
 - Desktop notifications for new achievements and completions
 - Quick links: play, store page, Steam achievements, guides
 - Ratings, notes, status, manual hours and genres
-- Backups (export / import) — your API key is never included
+- Backups: automatic every day (in the folder you choose) and manual export / import — your API key is never included
 - Now playing detection, platinum showcase (export as image), collections, ignored games
+- **Platinums**: your 100% games as a list (by year), a showcase or a tier list of each year (S to F, drag and drop, export as image in tall, 16:9 or square)
 - Achievement tags (missable, online, co-op, grindy, hard, bugged) plus **your own custom tags**, with filters
 - **Steam achievement sets**: achievements grouped by set (base game and DLC) with their progress; archived achievements, DLC you do not own and anything you mark yourself do not count for 100%, like on Steam
 - HowLongToBeat time to 100% (unofficial), list view, system tray, 100% celebration
@@ -99,6 +102,8 @@ No features are locked behind payments.
 
 This project is licensed under the **MIT License**.
 
+The "Glass" look is inspired by [Glass Dusk](https://github.com/Yareli0i/glass-dusk) by Yareli (MIT), a theme for Steam with Millennium. Numbers use [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License 1.1).
+
 ---
 
 ## 🛠️ Development
@@ -137,6 +142,8 @@ Está diseñada como una herramienta **100% local**, sin cuentas, sin suscripcio
 
 ## ✨ Funcionalidades
 
+- **Novedades de la 2.1:** *Próximo platino* (qué 100% te conviene y por qué), ritmo del objetivo anual, platinos numerados, celebración completa, imagen de un solo platino, récords y guías por logro
+- **Novedades de la 2.0:** paleta de comandos (Ctrl+K), atajos de teclado, copias de seguridad automáticas diarias, siguiente objetivo en cada tarjeta, tamaño de la interfaz y reducir transparencia, tier list en 16:9 y cuadrada
 - Importar juegos de tu biblioteca de Steam (o añadir cualquiera por nombre / AppID)
 - Progreso de logros, seguimiento del 100% y detección de juegos «Casi al 100%»
 - **Dificultad estimada del 100%** a partir de la rareza global de los logros (tu valor manual siempre manda)
@@ -147,8 +154,9 @@ Está diseñada como una herramienta **100% local**, sin cuentas, sin suscripcio
 - Notificaciones de escritorio de logros nuevos y juegos completados
 - Accesos rápidos: jugar, tienda, logros en Steam y guías
 - Puntuaciones, notas, estado, horas manuales y géneros
-- Copias de seguridad (exportar / importar) — tu API key nunca se incluye
+- Copias de seguridad: automáticas cada día (en la carpeta que elijas) y manuales (exportar / importar) — tu API key nunca se incluye
 - Juego en curso detectado, vitrina de platinos (exportable como imagen), colecciones, juegos ignorados
+- **Platinos**: tus juegos al 100% como lista (por año), vitrina o tier list de cada año (de S a F, arrastrando las portadas, exportable como imagen vertical, 16:9 o cuadrada)
 - Etiquetas de logros (perdible, online, cooperativo, repetitivo, difícil, bugueado) y **etiquetas personalizadas**, con filtros
 - **Conjuntos de logros de Steam**: logros agrupados por conjunto (juego base y DLC) con su progreso; los logros archivados, los DLC que no tienes y lo que marques tú no cuentan para el 100%, como en Steam
 - Tiempo para el 100% de HowLongToBeat (no oficial), vista de lista, bandeja del sistema y celebración al 100%
@@ -227,3 +235,5 @@ No hay funciones bloqueadas por pago.
 ## 📜 Licencia
 
 Este proyecto se distribuye bajo la **Licencia MIT**.
+
+El aspecto "Cristal" está inspirado en [Glass Dusk](https://github.com/Yareli0i/glass-dusk) de Yareli (MIT), un tema para Steam con Millennium. Los números usan [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License 1.1).

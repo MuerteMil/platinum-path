@@ -1,11 +1,13 @@
 <!doctype html>
-<html lang="es">
+<html class="glass" lang="es">
 <head>
   <meta charset="utf-8"/>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: https:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>Platinum Path</title>
   <link rel="stylesheet" href="./css/styles.css"/>
+  <link rel="stylesheet" href="./css/glass.css"/>
+  <link rel="stylesheet" href="./css/v2.css"/>
 </head>
 <body>
 
@@ -14,37 +16,41 @@
     <img class="logo" src="../assets/icon.png" alt=""/>
     <span>Platinum Path</span>
   </div>
-  <nav class="navScroll">
+  <nav class="navScroll" data-i18n-aria-label="nav.main">
+    <button class="navItem navTop" type="button" data-view="plan"><i data-icon="flag"></i><span data-i18n="nav.plan"></span></button>
     <div class="navTitle" data-i18n="nav.library"></div>
-    <button class="navItem" type="button" data-mode="all"><i>🎮</i><span data-i18n="tab.all"></span></button>
-    <button class="navItem" type="button" data-mode="in_progress"><i>▶</i><span data-i18n="status.in_progress"></span></button>
-    <button class="navItem" type="button" data-mode="possible_100"><i>🎯</i><span data-i18n="status.possible_100"></span></button>
-    <button class="navItem" type="button" data-mode="almost"><i>🔥</i><span data-i18n="tab.almost"></span></button>
-    <button class="navItem" type="button" data-mode="paused"><i>⏸</i><span data-i18n="status.paused"></span></button>
-    <button class="navItem" type="button" data-mode="todo"><i>⌛</i><span data-i18n="tab.todo"></span></button>
-    <button class="navItem" type="button" data-mode="done"><i>💎</i><span data-i18n="tab.done"></span></button>
-    <button class="navItem" type="button" data-mode="year"><i>📅</i><span data-i18n="tab.year"></span></button>
+    <button class="navItem" type="button" data-mode="all"><i data-icon="library"></i><span data-i18n="tab.all"></span><em class="navCount" data-count="all"></em></button>
+    <button class="navItem" type="button" data-mode="todo"><i data-icon="todo"></i><span data-i18n="tab.todo"></span><em class="navCount" data-count="todo"></em></button>
+    <button class="navItem" type="button" data-mode="almost"><i data-icon="almost"></i><span data-i18n="tab.almost"></span><em class="navCount" data-count="almost"></em></button>
+    <button class="navItem" type="button" data-mode="done" data-hub="platinum"><i data-icon="gem"></i><span data-i18n="nav.platinum"></span><em class="navCount" data-count="done"></em></button>
+
+    <div class="navTitle" data-i18n="nav.myStatus"></div>
+    <button class="navItem" type="button" data-mode="in_progress"><i data-icon="play"></i><span data-i18n="status.in_progress"></span><em class="navCount" data-count="in_progress"></em></button>
+    <button class="navItem" type="button" data-mode="possible_100"><i data-icon="target"></i><span data-i18n="status.possible_100"></span><em class="navCount" data-count="possible_100"></em></button>
+    <button class="navItem" type="button" data-mode="paused"><i data-icon="pause"></i><span data-i18n="status.paused"></span><em class="navCount" data-count="paused"></em></button>
 
     <div class="navTitle" data-i18n="nav.collections"></div>
     <div id="collectionNav"></div>
 
     <div class="navTitle" data-i18n="nav.explore"></div>
-    <button class="navItem" type="button" data-view="showcase"><i>🏆</i><span data-i18n="showcase.title"></span></button>
-    <button class="navItem" type="button" data-view="stats"><i>📊</i><span data-i18n="stats.title"></span></button>
-    <button class="navItem" type="button" data-view="recap"><i>✨</i><span data-i18n="recap.title"></span></button>
+    <button class="navItem" type="button" data-view="stats" data-hub="progress"><i data-icon="stats"></i><span data-i18n="stats.title"></span></button>
   </nav>
   <div class="sideFoot">
-    <button class="navItem" type="button" id="settingsBtn"><i>⚙</i><span data-i18n="settings.title"></span></button>
+    <button class="navItem" type="button" id="settingsBtn"><i data-icon="settings"></i><span data-i18n="settings.title"></span></button>
     <div class="menuWrap">
-      <button class="navItem" type="button" id="moreBtn" aria-haspopup="true" aria-expanded="false"><i>⋯</i><span data-i18n="more.title"></span></button>
+      <button class="navItem" type="button" id="moreBtn" aria-haspopup="true" aria-expanded="false"><i data-icon="more"></i><span data-i18n="more.title"></span></button>
       <div class="menu up" id="moreMenu" role="menu" hidden>
-        <button type="button" role="menuitem" id="exportBtn" data-i18n="backup.export"></button>
-        <button type="button" role="menuitem" id="importBtn" data-i18n="backup.import"></button>
-        <button type="button" role="menuitem" id="manageTagsBtn" data-i18n="tags.manage"></button>
-        <button type="button" role="menuitem" id="hltbAllBtn" data-i18n="more.hltbAll"></button>
-        <button type="button" role="menuitem" id="dataFolderBtn" data-i18n="more.dataFolder"></button>
-        <button type="button" role="menuitem" id="wizardOpenFromMenu" data-i18n="more.wizard"></button>
-        <button type="button" role="menuitem" id="quitBtn" data-i18n="more.quit"></button>
+        <button type="button" role="menuitem" id="paletteFromMenu"><i data-icon="command"></i><span data-i18n="palette.open"></span><kbd>Ctrl K</kbd></button>
+        <button type="button" role="menuitem" id="shortcutsBtn"><i data-icon="keyboard"></i><span data-i18n="keys.title"></span><kbd>?</kbd></button>
+        <div class="ctxSep"></div>
+        <button type="button" role="menuitem" id="exportBtn"><i data-icon="download"></i><span data-i18n="backup.export"></span></button>
+        <button type="button" role="menuitem" id="importBtn"><i data-icon="upload"></i><span data-i18n="backup.import"></span></button>
+        <button type="button" role="menuitem" id="manageTagsBtn"><i data-icon="tag"></i><span data-i18n="tags.manage"></span></button>
+        <button type="button" role="menuitem" id="hltbAllBtn"><i data-icon="clock"></i><span data-i18n="more.hltbAll"></span></button>
+        <button type="button" role="menuitem" id="dataFolderBtn"><i data-icon="folderOpen"></i><span data-i18n="more.dataFolder"></span></button>
+        <button type="button" role="menuitem" id="wizardOpenFromMenu"><i data-icon="wand"></i><span data-i18n="more.wizard"></span></button>
+        <div class="ctxSep"></div>
+        <button type="button" role="menuitem" id="quitBtn"><i data-icon="power"></i><span data-i18n="more.quit"></span></button>
       </div>
     </div>
   </div>
@@ -53,12 +59,14 @@
 <header id="appHeader">
   <div class="topbar">
     <h1 id="viewTitle"></h1>
-    <select id="yearSelect" hidden></select>
+    <div id="hubTabs" class="hubTabs" role="tablist" hidden></div>
+    <select id="yearSelect" hidden data-i18n-aria-label="tab.year"></select>
     <div class="controls" id="libraryControls">
-      <input id="q" type="search" data-i18n-placeholder="search.placeholder" autocomplete="off"/>
-      <button class="btn" id="filterBtn" type="button"><span data-i18n="filters.button"></span> <span class="countBadge" id="filterCount" hidden></span></button>
+      <div class="searchBox"><i data-icon="search"></i><input id="q" type="search" data-i18n-placeholder="search.placeholder" data-i18n-aria-label="search.placeholder" autocomplete="off"/></div>
+      <button class="btn" id="filterBtn" type="button" data-i18n-aria-label="filters.button"><i data-icon="filter"></i><span data-i18n="filters.button"></span><span class="countBadge" id="filterCount" hidden></span></button>
       <div class="seg">
-        <select id="sort" data-i18n-title="sort.title">
+        <select id="sort" data-i18n-title="sort.title" data-i18n-aria-label="sort.title">
+          <option value="done" data-i18n="sort.done"></option>
           <option value="name" data-i18n="sort.name"></option>
           <option value="priority" data-i18n="sort.priority"></option>
           <option value="pct" data-i18n="sort.pct"></option>
@@ -70,22 +78,25 @@
           <option value="played" data-i18n="sort.played"></option>
           <option value="added" data-i18n="sort.added"></option>
         </select>
-        <button class="btn iconOnly" id="sortDirBtn" type="button" data-i18n-title="sort.invert">↕</button>
+        <button class="btn iconOnly" id="sortDirBtn" type="button" data-i18n-title="sort.invert" data-i18n-aria-label="sort.invert"><i data-icon="down"></i></button>
       </div>
-      <div class="seg viewToggle" role="group">
-        <button class="btn iconOnly" type="button" data-viewmode="grid" data-i18n-title="view.grid">▦</button>
-        <button class="btn iconOnly" type="button" data-viewmode="list" data-i18n-title="view.list">☰</button>
+      <div class="seg viewToggle" role="group" data-i18n-aria-label="view.title">
+        <button class="btn iconOnly" type="button" data-viewmode="grid" data-i18n-title="view.grid" data-i18n-aria-label="view.grid"><i data-icon="grid"></i></button>
+        <button class="btn iconOnly" type="button" data-viewmode="list" data-i18n-title="view.list" data-i18n-aria-label="view.list"><i data-icon="list"></i></button>
       </div>
     </div>
     <div class="controls">
-      <button class="btn primary" id="addGamesBtn" type="button" data-i18n="add.button"></button>
-      <button class="btn" id="syncBtn" type="button"><span id="syncLabel" data-i18n="sync.button"></span></button>
+      <button class="btn iconOnly paletteBtn" id="paletteBtn" type="button" data-i18n-title="palette.openShort" data-i18n-aria-label="palette.openShort"><i data-icon="command"></i></button>
+      <button class="btn primary" id="addGamesBtn" type="button" data-i18n-aria-label="add.button"><i data-icon="plus"></i><span data-i18n="add.button"></span></button>
+      <button class="btn" id="syncBtn" type="button" data-i18n-aria-label="sync.button"><i data-icon="sync" class="syncIco"></i><span id="syncLabel" data-i18n="sync.button"></span></button>
     </div>
   </div>
   <div class="subbar">
-    <div id="nowPlaying" class="nowPlaying" hidden></div>
     <div id="banner" class="banner" hidden></div>
-    <div class="stats" id="statsBar"></div>
+    <div class="subRow">
+      <div id="nowPlaying" class="nowPlaying" hidden></div>
+      <div class="stats" id="statsBar"></div>
+    </div>
     <div class="syncProgress" id="syncProgress" hidden><div class="bar"><i id="syncProgressBar"></i></div><span id="syncProgressText" class="muted"></span></div>
   </div>
 </header>
@@ -96,98 +107,205 @@
     <div class="listWrap" id="listView" hidden></div>
     <div class="empty" id="emptyState" hidden></div>
   </section>
+  <section id="planView" hidden></section>
   <section id="showcaseView" hidden></section>
+  <section id="tierView" hidden></section>
   <section id="statsView" hidden><div id="statsBody"></div></section>
   <section id="recapView" hidden></section>
 </main>
 
 <div id="toasts" class="toasts" aria-live="polite"></div>
-<canvas id="confetti" hidden></canvas>
-<div id="celebrate" class="celebrate" hidden></div>
+<canvas id="confetti" popover="manual" hidden></canvas>
+<dialog id="celebrate" class="celebrate" aria-labelledby="celebrateName"></dialog>
 
-<!-- Settings -->
-<dialog id="settingsModal">
+<!-- Settings (2.0: sections) -->
+<dialog id="settingsModal" class="wide settingsDlg" aria-labelledby="settingsTitle">
   <form method="dialog" id="settingsForm">
-    <div class="modalHead"><b data-i18n="settings.title"></b><button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close">✕</button></div>
-    <div class="modalBody">
-      <div class="form">
-        <div class="full">
-          <label for="steamApiKey"><span data-i18n="settings.apiKey"></span>
-            <a class="link" href="#" data-external-url="https://steamcommunity.com/dev/apikey" data-i18n="settings.getHere"></a></label>
-          <input id="steamApiKey" type="password" autocomplete="off" spellcheck="false"/>
-          <div class="muted hint" id="apiKeyHint"></div>
-          <label class="check" id="clearKeyWrap" hidden><input type="checkbox" id="clearApiKey"/> <span data-i18n="settings.clearKey"></span></label>
-        </div>
-        <div class="full">
-          <label for="steamId"><span data-i18n="settings.profile"></span>
-            <a class="link" href="#" data-external-url="https://steamcommunity.com/my/profile" data-i18n="settings.openProfile"></a></label>
-          <input id="steamId" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="settings.profilePh"/>
-          <div class="muted hint" data-i18n="settings.profileHint"></div>
-        </div>
-        <div>
-          <label for="language" data-i18n="settings.language"></label>
-          <select id="language"><option value="spanish">Español</option><option value="english">English</option></select>
-        </div>
-        <div>
-          <label for="achLanguage" data-i18n="settings.achLanguage"></label>
-          <select id="achLanguage">
-            <option value="auto" data-i18n="settings.achLangAuto"></option>
-            <option value="spanish">Español (España)</option>
-            <option value="latam">Español (Latinoamérica)</option>
-            <option value="english">English</option>
-            <option value="french">Français</option>
-            <option value="german">Deutsch</option>
-            <option value="italian">Italiano</option>
-            <option value="portuguese">Português</option>
-            <option value="brazilian">Português (Brasil)</option>
-          </select>
-        </div>
-        <div>
-          <label for="syncMinutes" data-i18n="settings.syncEvery"></label>
-          <input id="syncMinutes" type="number" min="15" step="5"/>
-          <div class="muted hint" data-i18n="settings.syncHint"></div>
-        </div>
-        <div>
-          <label for="yearlyGoal" data-i18n="settings.yearlyGoal"></label>
-          <input id="yearlyGoal" type="number" min="0" step="1" placeholder="0"/>
-          <div class="muted hint" data-i18n="settings.yearlyGoalHint"></div>
-        </div>
-        <div class="full">
-          <label class="check"><input type="checkbox" id="notifications"/> <span data-i18n="settings.notifications"></span></label>
-          <label class="check"><input type="checkbox" id="closeToTray"/> <span data-i18n="settings.closeToTray"></span></label>
-          <label class="check"><input type="checkbox" id="startWithWindows"/> <span id="startWithLabel" data-i18n="settings.startWithWindows"></span></label>
-          <label class="check"><input type="checkbox" id="hltbEnabled"/> <span data-i18n="settings.hltbEnabled"></span></label>
-          <div class="muted hint" data-i18n="settings.hltbHint"></div>
-        </div>
-        <div class="full">
-          <label data-i18n="ach.tags"></label>
-          <button class="btn small" id="manageTagsFromSettings" type="button" data-i18n="tags.manage"></button>
-        </div>
-        <div class="full">
-          <label data-i18n="settings.color"></label>
-          <div class="swatches" id="swatches"></div>
-        </div>
-        <div class="full aboutRow">
-          <div>
-            <div class="muted"><span>Platinum Path</span> <span id="appVersion"></span> <span id="updateText"></span></div>
-            <button class="btn small" id="checkUpdateBtn" type="button" data-i18n="update.check"></button>
+    <div class="modalHead"><b id="settingsTitle" data-i18n="settings.title"></b><button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close"><i data-icon="close"></i></button></div>
+    <div class="setLayout">
+      <div class="setNav" role="tablist" aria-orientation="vertical" data-i18n-aria-label="settings.title">
+        <button type="button" role="tab" class="setTab" data-settab="account"><i data-icon="user"></i><span data-i18n="settings.sec.account"></span></button>
+        <button type="button" role="tab" class="setTab" data-settab="sync"><i data-icon="bell"></i><span data-i18n="settings.sec.sync"></span></button>
+        <button type="button" role="tab" class="setTab" data-settab="look"><i data-icon="palette"></i><span data-i18n="settings.sec.look"></span></button>
+        <button type="button" role="tab" class="setTab" data-settab="tags"><i data-icon="tag"></i><span data-i18n="settings.sec.tags"></span></button>
+        <button type="button" role="tab" class="setTab" data-settab="data"><i data-icon="database"></i><span data-i18n="settings.sec.data"></span></button>
+        <button type="button" role="tab" class="setTab" data-settab="about"><i data-icon="info"></i><span data-i18n="settings.sec.about"></span></button>
+      </div>
+      <div class="modalBody setBody">
+        <section class="setPane" data-setpane="account" role="tabpanel">
+          <h3 class="setH" data-i18n="settings.sec.account"></h3>
+          <div class="form">
+            <div class="full">
+              <label for="steamApiKey"><span data-i18n="settings.apiKey"></span>
+                <a class="link" href="#" data-external-url="https://steamcommunity.com/dev/apikey"><span data-i18n="settings.getHere"></span> <i data-icon="external"></i></a></label>
+              <input id="steamApiKey" type="password" autocomplete="off" spellcheck="false"/>
+              <div class="muted hint" id="apiKeyHint"></div>
+              <label class="check" id="clearKeyWrap" hidden><input type="checkbox" id="clearApiKey"/> <span data-i18n="settings.clearKey"></span></label>
+            </div>
+            <div class="full">
+              <label for="steamId"><span data-i18n="settings.profile"></span>
+                <a class="link" href="#" data-external-url="https://steamcommunity.com/my/profile"><span data-i18n="settings.openProfile"></span> <i data-icon="external"></i></a></label>
+              <input id="steamId" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="settings.profilePh"/>
+              <div class="muted hint" data-i18n="settings.profileHint"></div>
+            </div>
+            <div>
+              <label for="language" data-i18n="settings.language"></label>
+              <select id="language"><option value="spanish">Español</option><option value="english">English</option></select>
+            </div>
+            <div>
+              <label for="achLanguage" data-i18n="settings.achLanguage"></label>
+              <select id="achLanguage">
+                <option value="auto" data-i18n="settings.achLangAuto"></option>
+                <option value="spanish">Español (España)</option>
+                <option value="latam">Español (Latinoamérica)</option>
+                <option value="english">English</option>
+                <option value="french">Français</option>
+                <option value="german">Deutsch</option>
+                <option value="italian">Italiano</option>
+                <option value="portuguese">Português</option>
+                <option value="brazilian">Português (Brasil)</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <section class="setPane" data-setpane="sync" role="tabpanel" hidden>
+          <h3 class="setH" data-i18n="settings.sec.sync"></h3>
+          <div class="form">
+            <div>
+              <label for="syncMinutes" data-i18n="settings.syncEvery"></label>
+              <input id="syncMinutes" type="number" min="15" step="5"/>
+              <div class="muted hint" data-i18n="settings.syncHint"></div>
+            </div>
+            <div>
+              <label for="yearlyGoal" data-i18n="settings.yearlyGoal"></label>
+              <input id="yearlyGoal" type="number" min="0" step="1" placeholder="0"/>
+              <div class="muted hint" data-i18n="settings.yearlyGoalHint"></div>
+            </div>
+            <div class="full checks">
+              <label class="check"><input type="checkbox" id="notifications"/> <span data-i18n="settings.notifications"></span></label>
+              <label class="check"><input type="checkbox" id="closeToTray"/> <span data-i18n="settings.closeToTray"></span></label>
+              <label class="check"><input type="checkbox" id="startWithWindows"/> <span id="startWithLabel" data-i18n="settings.startWithWindows"></span></label>
+              <label class="check"><input type="checkbox" id="hltbEnabled"/> <span data-i18n="settings.hltbEnabled"></span></label>
+              <div class="muted hint" data-i18n="settings.hltbHint"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="setPane" data-setpane="look" role="tabpanel" hidden>
+          <h3 class="setH" data-i18n="settings.sec.look"></h3>
+          <div class="form">
+            <div>
+              <label for="appearance" data-i18n="settings.appearance"></label>
+              <select id="appearance">
+                <option value="glass" data-i18n="settings.appGlass"></option>
+                <option value="classic" data-i18n="settings.appClassic"></option>
+              </select>
+            </div>
+            <div id="accentModeWrap">
+              <label for="accentMode" data-i18n="settings.accentMode"></label>
+              <select id="accentMode">
+                <option value="ambient" data-i18n="settings.accentAmbient"></option>
+                <option value="game" data-i18n="settings.accentGame"></option>
+                <option value="fixed" data-i18n="settings.accentFixed"></option>
+              </select>
+              <div class="muted hint" id="accentModeHint"></div>
+            </div>
+            <div class="full">
+              <label data-i18n="settings.color"></label>
+              <div class="swatches" id="swatches"></div>
+              <div class="hint muted" id="colorHint"></div>
+              <div class="accentPreview" id="accentPreview" aria-hidden="true"><span class="btn primary"><i data-icon="plus"></i><span data-i18n="add.button"></span></span><span class="previewBar"><i></i></span><span class="muted" id="accentContrast"></span></div>
+            </div>
+            <div>
+              <label for="uiScale" data-i18n="settings.uiScale"></label>
+              <select id="uiScale">
+                <option value="80">80 %</option><option value="90">90 %</option><option value="100">100 %</option>
+                <option value="110">110 %</option><option value="120">120 %</option><option value="130">130 %</option>
+                <option value="140">140 %</option><option value="150">150 %</option>
+              </select>
+              <div class="muted hint" data-i18n="settings.uiScaleHint"></div>
+            </div>
+            <div>
+              <label data-i18n="settings.transparency"></label>
+              <label class="check"><input type="checkbox" id="reduceTransparency"/> <span data-i18n="settings.reduceTransparency"></span></label>
+              <div class="muted hint" data-i18n="settings.reduceTransparencyHint"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="setPane" data-setpane="tags" role="tabpanel" hidden>
+          <h3 class="setH" data-i18n="settings.sec.tags"></h3>
+          <p class="muted setIntro" data-i18n="tags.intro"></p>
+          <button class="btn" id="manageTagsFromSettings" type="button"><i data-icon="tag"></i><span data-i18n="tags.manage"></span></button>
+        </section>
+
+        <section class="setPane" data-setpane="data" role="tabpanel" hidden>
+          <h3 class="setH" data-i18n="settings.sec.data"></h3>
+          <div class="form">
+            <div class="full">
+              <label class="check"><input type="checkbox" id="autoBackup"/> <span data-i18n="backup.autoEnable"></span></label>
+              <div class="muted hint" data-i18n="backup.autoHint"></div>
+            </div>
+            <div class="full">
+              <label data-i18n="backup.autoFolder"></label>
+              <div class="folderRow"><code id="autoBackupDirText"></code>
+                <button class="btn small" type="button" id="autoBackupChoose" data-i18n="backup.choose"></button>
+                <button class="btn small" type="button" id="autoBackupDefault" data-i18n="backup.useDefault"></button>
+              </div>
+            </div>
+            <div>
+              <label for="autoBackupKeep" data-i18n="backup.keep"></label>
+              <input id="autoBackupKeep" type="number" min="3" max="60" step="1"/>
+            </div>
+            <div class="full">
+              <div class="row">
+                <button class="btn" type="button" id="autoBackupRun"><i data-icon="download"></i><span data-i18n="backup.runNow"></span></button>
+                <button class="btn" type="button" id="autoBackupOpen"><i data-icon="folderOpen"></i><span data-i18n="backup.openFolder"></span></button>
+              </div>
+              <div class="muted hint" id="autoBackupInfo" aria-live="polite"></div>
+            </div>
+            <div class="full setDivider">
+              <label data-i18n="backup.manual"></label>
+              <div class="row">
+                <button class="btn" type="button" data-menu-proxy="exportBtn"><i data-icon="download"></i><span data-i18n="backup.export"></span></button>
+                <button class="btn" type="button" data-menu-proxy="importBtn"><i data-icon="upload"></i><span data-i18n="backup.import"></span></button>
+                <button class="btn" type="button" data-menu-proxy="dataFolderBtn"><i data-icon="folderOpen"></i><span data-i18n="more.dataFolder"></span></button>
+              </div>
+              <div class="muted hint" data-i18n="backup.noKey"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="setPane" data-setpane="about" role="tabpanel" hidden>
+          <h3 class="setH" data-i18n="settings.sec.about"></h3>
+          <div class="aboutBox">
+            <img class="aboutLogo" src="../assets/icon.png" alt=""/>
+            <div>
+              <div class="aboutName">Platinum Path <span id="appVersion"></span></div>
+              <div class="muted" id="updateText"></div>
+              <div class="row aboutBtns">
+                <button class="btn small" id="checkUpdateBtn" type="button" data-i18n="update.check"></button>
+                <button class="btn small" type="button" data-menu-proxy="shortcutsBtn"><i data-icon="keyboard"></i><span data-i18n="keys.title"></span></button>
+              </div>
+            </div>
           </div>
           <div class="support">
-            <span class="muted" data-i18n="settings.support"></span>
-            <button class="btn primary small" type="button" data-external-url="https://paypal.me/muertemilfx" data-i18n="settings.donate"></button>
+            <i data-icon="heart"></i><span class="muted" data-i18n="settings.support"></span>
+            <button class="btn small" type="button" data-external-url="https://paypal.me/muertemilfx" data-i18n="settings.donate"></button>
           </div>
-        </div>
+        </section>
+        <div class="formError" id="settingsError" role="alert" hidden></div>
       </div>
-      <div class="formError" id="settingsError" hidden></div>
     </div>
-    <div class="modalFoot"><span></span><div class="row"><button class="btn" value="cancel" type="submit" data-i18n="common.cancel"></button><button class="btn primary" id="saveSettingsBtn" type="button" data-i18n="common.save"></button></div></div>
+    <div class="modalFoot"><span class="muted" id="settingsFootHint"></span><div class="row"><button class="btn" value="cancel" type="submit" data-i18n="common.cancel"></button><button class="btn primary" id="saveSettingsBtn" type="button" data-i18n="common.save"></button></div></div>
   </form>
 </dialog>
 
 <!-- Add games -->
 <dialog id="addModal" class="wide">
   <form method="dialog">
-    <div class="modalHead"><b data-i18n="add.title"></b><button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close">✕</button></div>
+    <div class="modalHead"><b data-i18n="add.title"></b><button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close"><i data-icon="close"></i></button></div>
     <div class="modalBody">
       <div class="addTabs">
         <button class="btn tab primary" type="button" data-addtab="owned" data-i18n="add.fromLibrary"></button>
@@ -221,11 +339,11 @@
 </dialog>
 
 <!-- Game sheet -->
-<dialog id="editModal" class="xwide sheet">
+<dialog id="editModal" class="xwide sheet" aria-labelledby="editTitle">
   <form method="dialog" id="editForm">
     <div class="hero" id="sheetHero">
       <div class="heroBg" id="heroBg"></div>
-      <button class="iconbtn heroClose" value="cancel" type="submit" data-i18n-aria-label="common.close">✕</button>
+      <button class="iconbtn heroClose" value="cancel" type="submit" data-i18n-aria-label="common.close" data-i18n-title="common.closeEsc"><i data-icon="close"></i></button>
       <div class="heroContent">
         <div class="heroCover"><img id="editCover" alt=""/></div>
         <div class="heroInfo">
@@ -233,24 +351,25 @@
           <div class="heroSub"><span class="muted" id="editSub"></span><span id="heroCollections" class="chipsInline"></span></div>
           <div class="heroStats" id="heroStats"></div>
           <div class="linkRow">
-            <button class="btn small" type="button" data-game-link="play" data-i18n="link.play"></button>
-            <button class="btn small" type="button" data-game-link="store" data-i18n="link.store"></button>
-            <button class="btn small" type="button" data-game-link="achievements" data-i18n="link.achievements"></button>
-            <button class="btn small" type="button" data-game-link="guides" data-i18n="link.guides"></button>
-            <button class="btn small" type="button" id="hltbLinkBtn" hidden>HowLongToBeat ↗</button>
+            <button class="btn small primary" type="button" data-game-link="play"><i data-icon="play"></i><span data-i18n="link.play"></span></button>
+            <button class="btn small" type="button" data-game-link="store"><span data-i18n="link.store"></span> <i data-icon="external"></i></button>
+            <button class="btn small" type="button" data-game-link="achievements"><span data-i18n="link.achievements"></span> <i data-icon="external"></i></button>
+            <button class="btn small" type="button" data-game-link="guides"><span data-i18n="link.guides"></span> <i data-icon="external"></i></button>
+            <button class="btn small" type="button" id="hltbLinkBtn" hidden>HowLongToBeat <i data-icon="external"></i></button>
+            <button class="btn small" type="button" id="sharePlatBtn" hidden><i data-icon="camera"></i><span data-i18n="share.button"></span></button>
           </div>
         </div>
       </div>
     </div>
     <div id="editAlert" class="alert" hidden></div>
     <div class="sheetTabs" role="tablist">
-      <button type="button" class="sheetTab on" data-sheettab="ach"><span data-i18n="ach.title"></span> <span class="muted" id="achCount"></span></button>
-      <button type="button" class="sheetTab" data-sheettab="data" data-i18n="sheet.myData"></button>
+      <button type="button" role="tab" class="sheetTab on" data-sheettab="ach" aria-selected="true"><span data-i18n="ach.title"></span> <span class="muted" id="achCount"></span></button>
+      <button type="button" role="tab" class="sheetTab" data-sheettab="data" aria-selected="false"><span data-i18n="sheet.myData"></span> <span class="saveState" id="saveState" aria-live="polite"></span></button>
     </div>
     <div class="modalBody sheetBody">
       <section data-sheetpane="ach">
         <div class="row achControls">
-          <select id="achFilter">
+          <select id="achFilter" data-i18n-aria-label="ach.filterLabel">
             <option value="all" data-i18n="ach.f.all"></option>
             <option value="locked" data-i18n="ach.f.locked"></option>
             <option value="unlocked" data-i18n="ach.f.unlocked"></option>
@@ -265,16 +384,17 @@
             <option value="notCounted" data-i18n="ach.f.notCounted"></option>
           </select>
           <select id="achSet" hidden data-i18n-aria-label="sets.all"></select>
-          <select id="achSort">
+          <select id="achSort" data-i18n-aria-label="ach.sortLabel">
             <option value="easy" data-i18n="ach.s.easy"></option>
             <option value="rare" data-i18n="ach.s.rare"></option>
             <option value="recent" data-i18n="ach.s.recent"></option>
             <option value="default" data-i18n="ach.s.default"></option>
           </select>
-          <input id="achSearch" type="search" data-i18n-placeholder="ach.searchPh" class="grow"/>
-          <button class="btn small" id="achRefreshBtn" type="button" data-i18n="ach.refresh"></button>
+          <input id="achSearch" type="search" data-i18n-placeholder="ach.searchPh" data-i18n-aria-label="ach.searchPh" class="grow"/>
+          <button class="btn small" id="achRefreshBtn" type="button"><i data-icon="sync"></i><span data-i18n="ach.refresh"></span></button>
         </div>
         <div id="achNotice" class="achNotice muted" hidden></div>
+        <div id="achSuspect" class="achNotice suspect" hidden></div>
         <div id="nextTarget"></div>
         <div id="achievementsList" class="achList"></div>
       </section>
@@ -302,11 +422,12 @@
           <div class="full"><label for="editNotes" data-i18n="edit.notes"></label><textarea id="editNotes" data-i18n-placeholder="edit.notesPh"></textarea></div>
         </div>
         <div class="muted descBox" id="editDescription" hidden></div>
+        <div class="muted hint autosaveHint" data-i18n="edit.autosaveHint"></div>
+        <div class="dangerZone">
+          <div><b data-i18n="edit.dangerTitle"></b><div class="muted" data-i18n="edit.dangerHint"></div></div>
+          <button class="btn danger" id="deleteGameBtn" type="button"><i data-icon="trash"></i><span data-i18n="edit.delete"></span></button>
+        </div>
       </section>
-    </div>
-    <div class="modalFoot">
-      <button class="btn danger" id="deleteGameBtn" type="button" data-i18n="edit.delete"></button>
-      <div class="row"><button class="btn" value="cancel" type="submit" data-i18n="common.close"></button><button class="btn primary" id="saveGameBtn" type="button" data-i18n="common.save"></button></div>
     </div>
   </form>
 </dialog>
@@ -314,7 +435,7 @@
 <!-- Filters -->
 <dialog id="filterModal">
   <form method="dialog">
-    <div class="modalHead"><b data-i18n="filters.title"></b><button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close">✕</button></div>
+    <div class="modalHead"><b data-i18n="filters.title"></b><button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close"><i data-icon="close"></i></button></div>
     <div class="modalBody">
       <div class="form">
         <div class="full">
@@ -379,7 +500,7 @@
     <div class="modalHead"><b data-i18n="wizard.title"></b>
       <div class="row">
         <select id="wizardLanguage" aria-label="Language"><option value="spanish">Español</option><option value="english">English</option></select>
-        <button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close">✕</button>
+        <button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close"><i data-icon="close"></i></button>
       </div>
     </div>
     <div class="modalBody">
@@ -427,7 +548,7 @@
 <!-- Achievement tags -->
 <dialog id="tagsModal">
   <form method="dialog">
-    <div class="modalHead"><b data-i18n="tags.title"></b><button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close">✕</button></div>
+    <div class="modalHead"><b data-i18n="tags.title"></b><button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close"><i data-icon="close"></i></button></div>
     <div class="modalBody">
       <p class="muted tagsIntro" data-i18n="tags.intro"></p>
       <div class="tagsSection">
@@ -451,6 +572,25 @@
   </form>
 </dialog>
 
+<!-- Command palette (2.0) -->
+<dialog id="paletteModal" class="palette" data-i18n-aria-label="palette.title">
+  <div class="palIn">
+    <i data-icon="search"></i>
+    <input id="paletteInput" type="text" role="combobox" aria-expanded="true" aria-controls="paletteList" aria-autocomplete="list" autocomplete="off" spellcheck="false" data-i18n-placeholder="palette.placeholder" data-i18n-aria-label="palette.placeholder"/>
+    <kbd>Esc</kbd>
+  </div>
+  <div id="paletteList" class="palList" role="listbox" data-i18n-aria-label="palette.title"></div>
+  <div class="palFoot muted"><span data-i18n="palette.help"></span></div>
+</dialog>
+
+<!-- Keyboard shortcuts (2.0) -->
+<dialog id="keysModal" class="small" aria-labelledby="keysTitle">
+  <form method="dialog">
+    <div class="modalHead"><b id="keysTitle" data-i18n="keys.title"></b><button class="iconbtn" value="cancel" type="submit" data-i18n-aria-label="common.close"><i data-icon="close"></i></button></div>
+    <div class="modalBody"><div id="keysList" class="keysList"></div></div>
+  </form>
+</dialog>
+
 <!-- Confirm -->
 <dialog id="confirmModal" class="small">
   <form method="dialog">
@@ -460,6 +600,8 @@
 </dialog>
 
 <script src="./js/i18n.js"></script>
+<script src="./js/icons.js"></script>
+<script src="./js/color.js"></script>
 <script src="./js/logic.js"></script>
 <script src="./js/utils.js"></script>
 <script src="./js/state.js"></script>
@@ -469,12 +611,16 @@
 <script src="./js/tags.js"></script>
 <script src="./js/editor.js"></script>
 <script src="./js/statusMenu.js"></script>
+<script src="./js/glass.js"></script>
 <script src="./js/addGames.js"></script>
 <script src="./js/settings.js"></script>
 <script src="./js/stats.js"></script>
 <script src="./js/showcase.js"></script>
+<script src="./js/tierList.js"></script>
 <script src="./js/recap.js"></script>
+<script src="./js/palette.js"></script>
 <script src="./js/wizard.js"></script>
+<script src="./js/plan.js"></script>
 <script src="./js/celebrate.js"></script>
 <script src="./js/app.js"></script>
 </body>

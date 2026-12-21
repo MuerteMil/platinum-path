@@ -17,6 +17,28 @@ const GAMES = [
   { appid: 588650, name: 'Dead Cells', n: 54, done: 51, hours: 60, color: [30, 90, 90] },
   { appid: 1, name: 'Some Tool', n: 0, done: 0, hours: 3, color: [80, 80, 80] }
 ];
+// PP_MOCK_MANY=1: a bigger year of 100% games (for the tier list screenshots).
+if (process.env.PP_MOCK_MANY) {
+  for (const g of GAMES) if (g.n && g.appid !== 367520) g.done = g.n;
+  GAMES.push(
+    { appid: 1057090, name: 'Ori and the Will of the Wisps', n: 37, done: 37, hours: 24, color: [40, 110, 170] },
+    { appid: 268910, name: 'Cuphead', n: 28, done: 28, hours: 30, color: [190, 140, 60] },
+    { appid: 1092790, name: 'Inscryption', n: 26, done: 26, hours: 19, color: [120, 90, 50] },
+    { appid: 553420, name: 'TUNIC', n: 15, done: 15, hours: 21, color: [60, 150, 140] },
+    { appid: 1817230, name: 'Hi-Fi RUSH', n: 70, done: 70, hours: 33, color: [200, 70, 140] },
+    { appid: 2231450, name: 'Pizza Tower', n: 60, done: 60, hours: 28, color: [210, 160, 40] },
+    { appid: 1533420, name: 'Neon White', n: 23, done: 23, hours: 17, color: [90, 170, 220] },
+    { appid: 1244090, name: 'Sea of Stars', n: 39, done: 39, hours: 45, color: [150, 80, 180] },
+    { appid: 1145350, name: 'Hades II', n: 49, done: 49, hours: 70, color: [120, 160, 60] }
+  );
+}
+
+// PP_MOCK_LIBRARY=file.json: a library of any size ([{ appid, name, n, done, hours, last }]).
+if (process.env.PP_MOCK_LIBRARY) {
+  const hue = (id) => { const h = (id * 47) % 360, f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (0.42 - 0.24 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; };
+  GAMES.length = 0;
+  for (const g of JSON.parse(fs.readFileSync(process.env.PP_MOCK_LIBRARY, 'utf-8'))) GAMES.push({ ...g, color: hue(g.appid) });
+}
 
 function rnd(seed) { let x = seed; return () => { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648; }; }
 
@@ -33,7 +55,7 @@ function achFor(g) {
       hidden: i % 7 === 3 ? 1 : 0,
       pct: Math.round(pct * 10) / 10,
       achieved: unlocked ? 1 : 0,
-      unlocktime: unlocked ? NOW - Math.floor(r() * 360 * DAY) - (i === 0 ? 0 : DAY) : 0
+      unlocktime: !unlocked ? 0 : g.last ? g.last - Math.floor((i === g.done - 1 ? 0 : r() * 60) * DAY) : NOW - Math.floor(r() * 360 * DAY) - (i === 0 ? 0 : DAY)
     });
   }
   return list;
@@ -81,8 +103,8 @@ function colorFromUrl(url) {
   return g ? g.color : [100, 100, 120];
 }
 
-function res(status, body) {
-  return { status, ok: status >= 200 && status < 300, json: async () => body, arrayBuffer: async () => body };
+function res(status, body, type = 'application/json') {
+  return { status, ok: status >= 200 && status < 300, headers: { get: (h) => (String(h).toLowerCase() === 'content-type' ? type : null) }, json: async () => body, arrayBuffer: async () => body };
 }
 
 let calls = [];
@@ -98,7 +120,7 @@ async function mockFetch(url) {
   }
   if (p.includes('GetOwnedGames')) {
     if (q.key !== 'A'.repeat(32)) return res(403, 'Forbidden');
-    return res(200, { response: { game_count: GAMES.length, games: GAMES.map(g => ({ appid: g.appid, name: g.name, playtime_forever: g.hours * 60, img_icon_url: '', has_community_visible_stats: g.n > 0, rtime_last_played: NOW - (g.appid % 30) * DAY })) } });
+    return res(200, { response: { game_count: GAMES.length, games: GAMES.map(g => ({ appid: g.appid, name: g.name, playtime_forever: g.hours * 60, img_icon_url: '', has_community_visible_stats: g.n > 0, rtime_last_played: g.last || NOW - (g.appid % 30) * DAY })) } });
   }
   if (p.includes('GetPlayerAchievements')) {
     const list = ACH[q.appid];
@@ -153,7 +175,8 @@ async function mockFetch(url) {
     return res(200, { items: [{ id: 268910, name: 'Cuphead', tiny_image: 'https://cdn.cloudflare.steamstatic.com/steam/apps/268910/capsule.jpg' }, { id: 504230, name: 'Celeste', tiny_image: 'https://cdn.cloudflare.steamstatic.com/steam/apps/504230/capsule.jpg' }] });
   }
   if (u.hostname.includes('akamaihd') || u.hostname.includes('steamstatic')) {
-    return res(200, png(64, 64, colorFromUrl(url), p.includes('_g.jpg')));
+    if (/\/apps\/40800\//.test(p)) return res(404, null);
+    return res(200, /header|capsule/.test(p) ? png(460, 215, colorFromUrl(url)) : png(64, 64, colorFromUrl(url), p.includes('_g.jpg')), 'image/png');
   }
   return res(404, null);
 }
@@ -183,7 +206,8 @@ function install({ steam, app }) {
     // Simulate Steam's broken classic URLs: Hollow Knight only works with the hashed path, Super Meat Boy has no image at all.
     if (/\/apps\/367520\/header\.jpg/.test(u.pathname) || /\/apps\/40800\//.test(u.pathname)) return new Response('not found', { status: 404 });
     const isHeader = /header|capsule/.test(u.pathname);
-    const body = isHeader ? png(460, 215, colorFromUrl(req.url)) : png(64, 64, colorFromUrl(req.url), u.pathname.includes('_g.jpg'));
+    const body = /library_hero/.test(u.pathname) ? png(480, 155, colorFromUrl(req.url))
+      : isHeader ? png(460, 215, colorFromUrl(req.url)) : png(64, 64, colorFromUrl(req.url), u.pathname.includes('_g.jpg'));
     return new Response(body, { headers: { 'content-type': 'image/png' } });
   });
   global.__ppMockCalls = calls;

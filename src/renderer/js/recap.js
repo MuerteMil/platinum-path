@@ -63,11 +63,11 @@
       </div>
       <section class="statSection"><h3>${escapeHtml(r.isYear ? t('recap.chartYear') : t('recap.chartMonth'))}</h3>${chart(r)}
         ${best ? `<div class="muted hint">${escapeHtml(best)}</div>` : ''}</section>
-      ${r.completed.length ? `<section class="statSection"><h3>💎 ${escapeHtml(t('recap.completedTitle'))}</h3>
+      ${r.completed.length ? `<section class="statSection"><h3>${escapeHtml(t('recap.completedTitle'))}</h3>
         <div class="doneList">${r.completed.map(g => `
           <button type="button" class="doneItem" data-open-game="${Number(g.appid)}">
             <img src="${safeUrl(g.coverUrl || `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg`)}" alt="" loading="lazy"/>
-            <span><b>${escapeHtml(g.name)}</b><span class="muted">💎 ${escapeHtml(fmtDate(g.completedAtSec * 1000, false))}</span></span>
+            <span><b>${escapeHtml(g.name)}</b><span class="muted">${PP.icon('gem')} ${escapeHtml(fmtDate(g.completedAtSec * 1000, false))}</span></span>
           </button>`).join('')}</div></section>` : ''}
       <div class="recapCols">
         <section class="statSection"><h3>${escapeHtml(t('recap.topTitle'))}</h3>
@@ -96,7 +96,8 @@
     if (!box.innerHTML) box.innerHTML = `<div class="muted pad">${escapeHtml(t('common.loading'))}</div>`;
     const res = await window.api.stats();
     if (my !== seq || PP.state.view !== 'recap') return;
-    const unlocks = (res && res.unlocks) || [];
+    // Same rule as the totals in Statistics: only achievements that count for 100%.
+    const unlocks = ((res && res.unlocks) || []).filter(u => u.counted !== false);
     const lib = PP.state.library;
     const periods = L.recapPeriods(unlocks, lib);
     periodKey = pickDefault(periods);
@@ -116,7 +117,7 @@
             <button class="btn ${scope === 'year' ? 'primary' : ''}" type="button" data-recap-scope="year">${escapeHtml(t('recap.year'))}</button>
           </div>
           <select id="recapPeriod">${options(periods)}</select>
-          <button class="btn primary" type="button" id="recapExport" ${r.total || r.completed.length ? '' : 'disabled'}>📷 ${escapeHtml(t('showcase.export'))}</button>
+          <button class="btn primary" type="button" id="recapExport" ${r.total || r.completed.length ? '' : 'disabled'}>${PP.icon('camera')}<span>${escapeHtml(t('showcase.export'))}</span></button>
         </div>
       </div>
       ${body(r)}`;

@@ -40,6 +40,28 @@ function buildUrl(base, params) {
   return url.toString();
 }
 
+/**
+ * A game's picture as a data: URL, so the window can read its colours (the renderer cannot
+ * fetch, and a picture loaded straight from Steam's CDN cannot be read back from a canvas).
+ * Only Steam's image hosts, only images, at most 3 MB. null on any problem.
+ */
+const ART_HOSTS = /(^|\.)(steamstatic\.com|akamaihd\.net|steampowered\.com|steamusercontent\.com)$/i;
+async function imageDataUrl(url) {
+  try {
+    const u = new URL(String(url || ''));
+    if (u.protocol !== 'https:' || !ART_HOSTS.test(u.hostname)) return null;
+    const res = await fetchImpl(u.href, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res || !res.ok) return null;
+    const type = String((res.headers && res.headers.get && res.headers.get('content-type')) || '').split(';')[0].trim();
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(type)) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length > 3 * 1024 * 1024) return null;
+    return `data:${type};base64,${buf.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
 async function webApi(pathname, params) {
   const { status, ok, body } = await httpJson(buildUrl(WEB_API + pathname, params));
   if (ok) return body;
@@ -124,22 +146,25 @@ async function getOwnedGames({ key, steamId, language }) {
 }
 
 /** Returns { noStats: true } when the game has no achievements. */
+/** What Steam's error text means. Only "no stats" means that the game has no achievements. */
+function failed(text, err) {
+  const msg = String(text || '').toLowerCase();
+  if (msg.includes('no stats')) return { noStats: true, list: [] };
+  if (msg.includes('not public')) throw new SteamError('private', 'Profile is private', 403);
+  throw err || new SteamError('http', msg || 'Unexpected answer', 200);
+}
+
 async function getPlayerAchievements({ key, steamId, appid, language }) {
   try {
     const data = await webApi('/ISteamUserStats/GetPlayerAchievements/v1/', {
       key, steamid: steamId, appid, l: language || 'english'
     });
     const ps = data && data.playerstats;
-    if (!ps || ps.success === false) return { noStats: true, list: [] };
+    if (!ps) throw new SteamError('http', 'Unexpected answer', 200);
+    if (ps.success === false) return failed(ps.error);
     return { noStats: false, list: Array.isArray(ps.achievements) ? ps.achievements : [] };
   } catch (err) {
-    const msg = JSON.stringify((err && err.body) || '').toLowerCase();
-    if (err.kind === 'http' && err.status === 400 && (msg.includes('no stats') || msg.includes('stats'))) {
-      return { noStats: true, list: [] };
-    }
-    if (err.kind === 'http' && err.status === 400 && msg.includes('not public')) {
-      throw new SteamError('private', 'Profile is private', 403);
-    }
+    if (err.kind === 'http' && err.status === 400) return failed(JSON.stringify(err.body || ''), err);
     throw err;
   }
 }
@@ -181,7 +206,10 @@ async function getAchievementSets({ appid, language }) {
     const achievements = {};
     for (const a of r.achievements) {
       if (!a || !a.internal_name) continue;
-      achievements[String(a.internal_name)] = { groupId: Number(a.groupid) || 0, archived: !!a.archived };
+      achievements[String(a.internal_name)] = {
+        groupId: Number(a.groupid) || 0, archived: !!a.archived,
+        ...(a.hidden && typeof a.localized_desc === 'string' && a.localized_desc.trim() ? { desc: a.localized_desc.trim().slice(0, 500) } : {})
+      };
     }
     return { hash: Number(r.schema_hash) || 0, version: Number(r.schema_version) || 0, groups, achievements };
   } catch {
@@ -284,6 +312,6 @@ async function downloadFile(url, filePath, fs) {
 
 module.exports = {
   SteamError, resolveSteamId, getOwnedGames, getPlayerAchievements, getSchema, getGlobalPercentages, getAchievementSets,
-  getAppDetails, searchStore, downloadFile, headerUrl, isGenericHeader, getPlayerSummary, _setFetch,
+  getAppDetails, searchStore, downloadFile, headerUrl, isGenericHeader, getPlayerSummary, imageDataUrl, _setFetch,
   normalizeIconUrl, iconCandidates
 };

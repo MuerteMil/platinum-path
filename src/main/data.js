@@ -22,8 +22,21 @@ const DEFAULT_SETTINGS = {
   yearlyGoal: 0,
   closeToTray: true,      // closing the window keeps the app in the system tray
   startWithWindows: false,
-  hltbEnabled: true       // look up HowLongToBeat times
+  hltbEnabled: true,      // look up HowLongToBeat times
+  appearance: 'glass',    // 'glass' (smoked glass over the game's art) | 'classic'
+  // 2.0: 'ambient' = the game's colours only tint the background, bars and glows, while buttons
+  // and the open view keep the fixed colour (themeAccent). 'game' = the 1.7 behaviour (everything
+  // in the game's colours). 'fixed' = themeAccent everywhere.
+  accentMode: 'ambient',
+  reduceTransparency: false, // opaque panels instead of glass (also follows the system setting)
+  uiScale: 100,           // interface size, percent (80–150)
+  autoBackup: true,       // daily copy of the library to autoBackupDir (or <userData>/backups/auto)
+  autoBackupDir: '',
+  autoBackupKeep: 10,     // how many automatic copies to keep
+  settingsVersion: 2
 };
+const ACCENT_MODES = ['ambient', 'game', 'fixed'];
+const UI_SCALES = [80, 90, 100, 110, 120, 130, 140, 150];
 
 // Built-in achievement tags. 'bugged' is only a label: it does not change difficulty or progress.
 const ACH_TAGS = ['missable', 'online', 'coop', 'grind', 'hard', 'bugged'];
@@ -111,12 +124,21 @@ function convertLegacyAchGame(map) {
 
 function normalize() {
   const d = library.data;
-  d.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) };
+  const raw = d.settings || {};
+  const before = Number(raw.settingsVersion) || 1;
+  d.settings = { ...DEFAULT_SETTINGS, ...raw };
+  // 1.x → 2.0: the old default ("everything in the game's colours") becomes "ambient", so
+  // buttons stop changing colour with every game. Fixed colour and Classic are kept as they were.
+  if (before < 2) {
+    if (raw.accentMode !== 'fixed') d.settings.accentMode = 'ambient';
+    d.settings.settingsVersion = 2;
+  }
   if (!d.games || typeof d.games !== 'object') d.games = {};
   if (!Array.isArray(d.selectedAppIds)) d.selectedAppIds = [];
   if (!Array.isArray(d.achievementChanges)) d.achievementChanges = [];
   if (!Array.isArray(d.ignoredAppIds)) d.ignoredAppIds = [];
   d.customTags = sanitizeCustomTags(d.customTags);
+  d.tierLists = sanitizeTierLists(d.tierLists);
   // Every game in the library must be in the sync list and vice versa.
   const ids = new Set(d.selectedAppIds.map(Number).filter(Boolean));
   for (const k of Object.keys(d.games)) ids.add(Number(k));
@@ -146,7 +168,8 @@ function canEncrypt() {
 function getSettings() { return library.data.settings; }
 
 function setSettings(patch) {
-  const allowed = ['steamId', 'language', 'achLanguage', 'syncMinutes', 'themeAccent', 'notifications', 'yearlyGoal', 'closeToTray', 'startWithWindows', 'hltbEnabled'];
+  const allowed = ['steamId', 'language', 'achLanguage', 'syncMinutes', 'themeAccent', 'notifications', 'yearlyGoal', 'closeToTray', 'startWithWindows', 'hltbEnabled', 'appearance', 'accentMode',
+    'reduceTransparency', 'uiScale', 'autoBackup', 'autoBackupDir', 'autoBackupKeep'];
   const s = { ...getSettings() };
   for (const k of allowed) if (patch && k in patch) s[k] = patch[k];
   s.syncMinutes = Math.max(MIN_SYNC_MINUTES, Math.round(Number(s.syncMinutes) || 30));
@@ -156,6 +179,13 @@ function setSettings(patch) {
   s.startWithWindows = !!s.startWithWindows;
   s.hltbEnabled = !!s.hltbEnabled;
   if (!['english', 'spanish'].includes(s.language)) s.language = 'english';
+  if (!['glass', 'classic'].includes(s.appearance)) s.appearance = DEFAULT_SETTINGS.appearance;
+  if (!ACCENT_MODES.includes(s.accentMode)) s.accentMode = DEFAULT_SETTINGS.accentMode;
+  s.reduceTransparency = !!s.reduceTransparency;
+  s.uiScale = UI_SCALES.includes(Number(s.uiScale)) ? Number(s.uiScale) : DEFAULT_SETTINGS.uiScale;
+  s.autoBackup = !!s.autoBackup;
+  s.autoBackupDir = typeof s.autoBackupDir === 'string' && path.isAbsolute(s.autoBackupDir) ? s.autoBackupDir.slice(0, 1024) : '';
+  s.autoBackupKeep = Math.max(3, Math.min(60, Math.round(Number(s.autoBackupKeep) || DEFAULT_SETTINGS.autoBackupKeep)));
   if (!/^#[0-9a-f]{6}$/i.test(String(s.themeAccent || ''))) s.themeAccent = DEFAULT_SETTINGS.themeAccent;
   library.set('settings', s);
   return s;
@@ -453,6 +483,50 @@ function setProfile(p) {
   library.set('profile', next);
 }
 function setWindowState(ws) { library.set('windowState', ws); }
+function getLastAutoBackup() { return Number(library.data.lastAutoBackup) || 0; }
+function setLastAutoBackup(ts) { library.set('lastAutoBackup', Number(ts) || 0); }
+function userDataPath() { return userDataDir; }
+
+// ---------- tier lists (one per year of completed games) ----------
+const TIERS = ['S', 'A', 'B', 'C', 'D', 'F'];
+const MAX_PER_TIER = 2000;
+
+/** { S: [appid…], …, F: […] } with each game in one tier at most. */
+function sanitizeTiers(t) {
+  const out = {};
+  const seen = new Set();
+  for (const k of TIERS) {
+    out[k] = [];
+    const list = t && Array.isArray(t[k]) ? t[k] : [];
+    for (const v of list) {
+      const id = Number(v);
+      if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      out[k].push(id);
+      if (out[k].length >= MAX_PER_TIER) break;
+    }
+  }
+  return out;
+}
+function sanitizeTierLists(all) {
+  const out = {};
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return out;
+  for (const [y, t] of Object.entries(all)) {
+    const year = Number(y);
+    if (Number.isInteger(year) && year >= 1990 && year <= 2200) out[year] = sanitizeTiers(t);
+  }
+  return out;
+}
+function getTierLists() { return sanitizeTierLists(library.data.tierLists); }
+function setTierList(year, tiers) {
+  const y = Number(year);
+  if (!Number.isInteger(y) || y < 1990 || y > 2200) return null;
+  const all = getTierLists();
+  all[y] = sanitizeTiers(tiers);
+  if (TIERS.every(k => !all[y][k].length)) delete all[y];
+  library.set('tierLists', all);
+  return all[y] || sanitizeTiers({});
+}
 
 // ---------- backup ----------
 function exportPayload() {
@@ -468,6 +542,7 @@ function exportPayload() {
     achievementChanges: library.data.achievementChanges,
     ignoredAppIds: getIgnored(),
     customTags: getCustomTags(),
+    tierLists: getTierLists(),
     lastSync: getLastSync()
   };
 }
@@ -510,9 +585,13 @@ function parseBackup(json) {
       const nextSettings = { ...cur };
       // Keep the current API key; import other preferences.
       if (settings && typeof settings === 'object') {
-        for (const k of ['steamId', 'language', 'achLanguage', 'syncMinutes', 'themeAccent', 'notifications', 'yearlyGoal', 'closeToTray', 'startWithWindows', 'hltbEnabled']) {
+        // Folders are not imported: they belong to the computer the backup was made on.
+        for (const k of ['steamId', 'language', 'achLanguage', 'syncMinutes', 'themeAccent', 'notifications', 'yearlyGoal', 'closeToTray', 'startWithWindows', 'hltbEnabled',
+          'appearance', 'accentMode', 'reduceTransparency', 'uiScale', 'autoBackup', 'autoBackupKeep']) {
           if (k in settings) nextSettings[k] = settings[k];
         }
+        // In 1.x "game" was the default and painted the buttons too: same change as when updating.
+        if ((Number(settings.settingsVersion) || 1) < 2 && settings.accentMode === 'game') nextSettings.accentMode = 'ambient';
       }
       // Old backups may contain a plain API key: use it only if we have none.
       const legacyKey = (!getApiKey() && settings && settings.steamApiKey) ? String(settings.steamApiKey) : '';
@@ -526,6 +605,7 @@ function parseBackup(json) {
         lastSync: Number(lastSync) || 0,
         ignoredAppIds: Array.isArray(json.ignoredAppIds) ? json.ignoredAppIds.map(Number).filter(Boolean) : [],
         customTags: sanitizeCustomTags(json.customTags),
+        tierLists: sanitizeTierLists(json.tierLists),
         windowState: library.data.windowState
       });
       achStore.replaceAll({ games: convertedAch });
@@ -549,11 +629,13 @@ module.exports = {
   init, flushAll, MIN_SYNC_MINUTES,
   getSettings, setSettings, publicSettings, getApiKey, setApiKey, canEncrypt, steamLanguage,
   getIgnored, setIgnored, ACH_TAGS,
+  TIERS, getTierLists, setTierList, sanitizeTierLists,
   getCustomTags, createCustomTag, updateCustomTag, deleteCustomTag, tagUsage, sanitizeCustomTags,
   getGames, getGame, getSelected, hasGame, createGame, patchGame, updateGameFromUI, reorderPriorities, removeGame,
   achievementIconDir, getAchGame, setAchGame, updateAchievementUserData, allAchievements,
   pushChanges, getChanges,
   getLastSync, setLastSync, getWindowState, setWindowState, getProfile, setProfile,
+  getLastAutoBackup, setLastAutoBackup, userDataPath, ACCENT_MODES, UI_SCALES, DEFAULT_SETTINGS,
   exportPayload, parseBackup,
   // exposed for tests
   _convertLegacyAchGame: convertLegacyAchGame

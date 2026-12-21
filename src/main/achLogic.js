@@ -1,11 +1,8 @@
 'use strict';
 // Pure achievement logic (no Electron, no I/O) so it can be unit-tested.
 
-const DIFF_STEPS = [[50, 1], [30, 2], [20, 3], [12, 4], [7, 5], [4, 6], [2, 7], [1, 8], [0.3, 9]];
-function stepFor(p) {
-  for (const [min, d] of DIFF_STEPS) if (p >= min) return d;
-  return 10;
-}
+// Rules shared with the interface (one place, so the card, the sheet and the planner agree).
+const { stepFor, isMissable, isSuspect, pickNext } = require('../renderer/js/logic');
 
 /**
  * Estimated 100% difficulty (1–10) from global unlock percentages.
@@ -59,6 +56,8 @@ function mergeAchievements({ appid, prevList, schema, player, globalPct, nowIso,
       displayName: sch.displayName || prev.displayName || (p && p.name) || apiName,
       description: sch.description || prev.description || (p && p.description) || '',
       hidden: typeof sch.hidden === 'boolean' ? sch.hidden : !!prev.hidden,
+      // 2.1: what a hidden achievement asks for, when Steam gives it (shown only on request).
+      hiddenDesc: (setInfo && setInfo.desc) || prev.hiddenDesc || '',
       unlocked,
       unlockTimeSec,
       unlockDate: unlockTimeSec ? new Date(unlockTimeSec * 1000).toISOString() : null,
@@ -136,6 +135,9 @@ function exclusionReason(a, rules) {
   return '';
 }
 
+/** Version of the stored summary: games with an older one are recalculated at start (no Steam calls). */
+const SUMMARY_V = 2;
+
 /**
  * Game-level summary from the merged list. Only achievements that count are used:
  * still on Steam, not archived, not in a DLC set the player does not have, and not
@@ -149,6 +151,8 @@ function summarize(list, meta) {
   const unlocked = counted.filter(a => a.unlocked).length;
   let last = null;
   for (const a of live) if (a.unlocked && a.unlockTimeSec) last = Math.max(last || 0, a.unlockTimeSec);
+  let lastCounted = null; // the 100% date must not move with an achievement that does not count
+  for (const a of counted) if (a.unlocked && a.unlockTimeSec) lastCounted = Math.max(lastCounted || 0, a.unlockTimeSec);
   const pcts = counted.map(a => a.globalPct).filter(p => p != null);
   const reasons = { archived: 0, dlc: 0, user: 0 };
   for (const a of live) { const r = exclusionReason(a, rules); if (r in reasons) reasons[r]++; }
@@ -164,15 +168,32 @@ function summarize(list, meta) {
   const hasSets = rules.groups.length > 0 && bySet.size >= 2;
   const setsDone = hasSets ? [...bySet.values()].filter(s => s.total > 0 && s.unlocked >= s.total).length : null;
 
+  const locked = counted.filter(a => !a.unlocked);
+  const next = pickNext(locked);
+  const doable = locked.filter(a => !isSuspect(a) && a.globalPct != null).map(a => Number(a.globalPct));
+
   return {
     achTotal: total,
     achUnlocked: unlocked,
+    summaryV: SUMMARY_V,
     lastUnlockTimeSec: last,
+    lastCountedSec: lastCounted,
     rarestPct: pcts.length ? Math.min(...pcts) : null,
     estDifficulty: estimateDifficulty(pcts),
     achNotCounted: reasons,           // { archived, dlc, user }
     setsTotal: hasSets ? bySet.size : null,
-    setsDone
+    setsDone,
+    nextAch: next ? {
+      api: next.ach.achievementApiName,
+      name: next.ach.displayName || next.ach.achievementApiName,
+      pct: next.pct,
+      hidden: !!next.ach.hidden,          // a spoiler: the card does not show its name
+      missable: next.missable
+    } : null,
+    // 2.1, for "Next platinum": what is left, not the whole game
+    missableLeft: locked.filter(isMissable).length,
+    suspectLeft: locked.filter(isSuspect).length,
+    hardestLeftPct: doable.length ? Math.min(...doable) : null
   };
 }
 
@@ -205,14 +226,15 @@ function completionUpdate(prevGame, summary, nowMs) {
   const isDone = summary.achTotal > 0 && summary.achUnlocked >= summary.achTotal;
   const out = {};
   if (isDone) {
-    if (!prevGame.completedAtSec) out.completedAtSec = summary.lastUnlockTimeSec || Math.floor(nowMs / 1000);
+    if (!prevGame.completedAtSec) out.completedAtSec = summary.lastCountedSec || summary.lastUnlockTimeSec || Math.floor(nowMs / 1000);
     if (prevGame.newAchAlert) out.newAchAlert = null;
   } else if (wasDone && summary.achTotal > prevTotal) {
     out.newAchAlert = { at: nowMs, added: summary.achTotal - prevTotal };
   }
   out.justCompleted = isDone && !wasDone && prevTotal > 0;
   out.justCompletedFirst = isDone && !wasDone;
+  out.regained = out.justCompleted && !!prevGame.completedAtSec; // it was 100% before new achievements came
   return out;
 }
 
-module.exports = { estimateDifficulty, mergeAchievements, summarize, completionUpdate, orderedGroups, countingRules, exclusionReason, setProgress };
+module.exports = { SUMMARY_V, pickNext, isMissable, isSuspect, estimateDifficulty, mergeAchievements, summarize, completionUpdate, orderedGroups, countingRules, exclusionReason, setProgress };

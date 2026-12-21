@@ -12,6 +12,9 @@ const hltb = require('./main/hltb');
 const nowPlaying = require('./main/nowPlaying');
 const showcase = require('./main/showcase');
 const recap = require('./main/recap');
+const tierlist = require('./main/tierlist');
+const autoBackup = require('./main/autoBackup');
+const { countingRules, exclusionReason } = require('./main/achLogic');
 
 const START_HIDDEN = process.argv.includes('--hidden');
 let tray = null;
@@ -50,31 +53,43 @@ function send(channel, payload) {
 
 const NOTIF_TEXT = {
   english: {
-    unlocked: (n, g) => [`🏆 ${n} new achievement${n === 1 ? '' : 's'}`, g],
+    unlocked: (n, g, a) => (a ? [`🏆 ${a}`, n > 1 ? `${g} · and ${n - 1} more` : g] : [`🏆 ${n} new achievement${n === 1 ? '' : 's'}`, g]),
     completed: (g) => ['💎 100% completed!', g],
     newAch: (g) => ['⚠️ New achievements added', `${g} is no longer at 100%`]
   },
   spanish: {
-    unlocked: (n, g) => [`🏆 ${n} logro${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'}`, g],
+    unlocked: (n, g, a) => (a ? [`🏆 ${a}`, n > 1 ? `${g} · y ${n - 1} más` : g] : [`🏆 ${n} logro${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'}`, g]),
     completed: (g) => ['💎 ¡100% completado!', g],
     newAch: (g) => ['⚠️ Logros nuevos añadidos', `${g} ya no está al 100%`]
   }
 };
 
-function notify({ kind, body, count }) {
+function notify({ kind, body, count, appid, name, pct }) {
   const s = data.getSettings();
   if (!s.notifications || !Notification.isSupported()) return;
   const T = NOTIF_TEXT[s.language] || NOTIF_TEXT.english;
   let title, text;
-  if (kind === 'unlocked') [title, text] = T.unlocked(count || 1, body);
+  if (kind === 'unlocked') {
+    const rare = pct != null ? ` (${Number(pct).toLocaleString(s.language === 'spanish' ? 'es-ES' : 'en-GB', { maximumFractionDigits: 1 })} %)` : '';
+    [title, text] = T.unlocked(count || 1, body, name ? `${name}${rare}` : '');
+  }
   else if (kind === 'completed') [title, text] = T.completed(body);
   else if (kind === 'newAch') [title, text] = T.newAch(body);
   else return;
   try {
     const n = new Notification({ title, body: text, icon: path.join(__dirname, 'assets', 'icon.png'), silent: false });
-    n.on('click', () => showWindow());
+    n.on('click', () => openGameInWindow(appid));
     n.show();
   } catch {}
+}
+
+/** Clicking a notice opens the window on that game's sheet. */
+let pendingOpen = null;
+function openGameInWindow(appid) {
+  const ready = win && !win.isDestroyed() && !win.webContents.isLoading();
+  if (!ready) pendingOpen = Number(appid) || null; // sent when the page has loaded
+  showWindow();
+  if (ready && appid) send('openGame', Number(appid));
 }
 
 // ---------- window ----------
@@ -129,7 +144,21 @@ function createWindow(forceShow = false) {
   win.webContents.setWindowOpenHandler(({ url }) => { openExternalSafe(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); openExternalSafe(url); } });
 
+  // Interface size (Settings → Look). Applied on every load, also after a reload.
+  win.webContents.on('did-finish-load', applyZoom);
+  win.webContents.on('did-finish-load', () => {
+    if (!pendingOpen) return;
+    const id = pendingOpen; pendingOpen = null;
+    setTimeout(() => send('openGame', id), 1200);
+  });
+
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+}
+
+function applyZoom() {
+  if (!win || win.isDestroyed()) return;
+  const scale = Number(data.getSettings().uiScale) || 100;
+  try { win.webContents.setZoomFactor(Math.max(0.8, Math.min(1.5, scale / 100))); } catch {}
 }
 
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
@@ -228,6 +257,9 @@ app.whenReady().then(() => {
   nowPlaying.start();
   if (devMock && devMock.afterWindow) devMock.afterWindow({ win, app });
   sync.schedule();
+  // 2.0: fill "next target" for games synced with 1.x (local data only), and daily backups.
+  setTimeout(() => { try { if (sync.backfillSummaries()) send('library:changed', { appids: [] }); } catch {} }, 1500);
+  autoBackup.start();
   // Fill any missing names/genres from the store in the background.
   enrich.enqueue(data.getSelected());
   // First sync shortly after start (only games that changed).
@@ -236,7 +268,7 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
-app.on('before-quit', () => { quitting = true; if (gotLock) { sync.stop(); nowPlaying.stop(); data.flushAll(); } });
+app.on('before-quit', () => { quitting = true; if (gotLock) { sync.stop(); nowPlaying.stop(); autoBackup.stop(); data.flushAll(); } });
 app.on('window-all-closed', () => { if (gotLock) data.flushAll(); if (process.platform !== 'darwin') app.quit(); });
 
 // ---------- IPC ----------
@@ -247,6 +279,16 @@ const handle = (ch, fn) => ipcMain.handle(ch, async (_e, ...args) => {
   }
 });
 
+// Colours of a game's art (glass look): the picture as a data: URL, cached per URL for the session.
+const artCache = new Map();
+handle('art:image', async (url) => {
+  const key = String(url || '');
+  if (artCache.has(key)) return artCache.get(key);
+  const dataUrl = await steam.imageDataUrl(key);
+  if (artCache.size > 60) artCache.delete(artCache.keys().next().value);
+  if (dataUrl) artCache.set(key, dataUrl);
+  return dataUrl;
+});
 handle('app:info', () => ({ version: app.getVersion(), encryption: data.canEncrypt(), update: updater.getState(), platform: process.platform }));
 handle('app:quit', () => { quitting = true; setTimeout(() => app.quit(), 50); return { ok: true }; });
 handle('app:openDataFolder', () => shell.openPath(app.getPath('userData')).then(() => ({ ok: true })));
@@ -277,20 +319,15 @@ handle('settings:set', async (next = {}) => {
   sync.schedule();
   applyLoginItem();
   updateTrayMenu();
+  applyZoom();
   // Achievement names come in the selected language: refresh them in the background.
   if (data.steamLanguage() !== prevLang) setTimeout(() => sync.syncAll({ force: true, reason: 'language' }).catch(() => {}), 500);
   return { ok: true, settings: data.publicSettings() };
 });
 
-function missableLeft(appid) {
-  const list = (data.getAchGame(appid) || {}).list || {};
-  let n = 0;
-  for (const a of Object.values(list)) if (!a.unlocked && a.existsInCurrentSteamData !== false && (a.missable || (a.tags || []).includes('missable'))) n++;
-  return n;
-}
 handle('library:list', () => ({
   ok: true,
-  games: Object.values(data.getGames()).map(g => ({ ...g, missableLeft: missableLeft(g.appid) })),
+  games: Object.values(data.getGames()),
   lastSync: data.getLastSync(),
   syncing: sync.isRunning()
 }));
@@ -357,8 +394,9 @@ handle('achievements:get', async (appid, opts = {}) => {
 handle('achievements:update', (appid, apiName, patch) => {
   const a = data.updateAchievementUserData(appid, apiName, patch);
   if (!a) return { ok: false, error: 'not_found' };
-  // "Does not count for 100%" changes the game's totals right away.
-  if (patch && 'excluded' in patch) return { ok: true, game: sync.recompute(appid), sets: sync.setsForUI(appid) };
+  // "Does not count for 100%" changes the game's totals right away; tags change the next target
+  // and how many missable achievements are left.
+  if (patch && ('excluded' in patch || 'tags' in patch || 'missable' in patch)) return { ok: true, game: sync.recompute(appid, { countingChanged: 'excluded' in patch }), sets: sync.setsForUI(appid) };
   return { ok: true };
 });
 
@@ -380,13 +418,33 @@ handle('stats:get', () => {
   for (const [appid, g] of Object.entries(all)) {
     const name = (games[appid] && games[appid].name) || '';
     if (!games[appid]) continue;
+    const rules = countingRules((g && g.meta) || {});
     for (const a of Object.values((g && g.list) || {})) {
       if (a.unlocked && a.unlockTimeSec) {
-        unlocks.push({ appid: Number(appid), t: a.unlockTimeSec, pct: a.globalPct ?? null, name: a.displayName, game: name, icon: steam.normalizeIconUrl(a.iconUrl) });
+        // 2.0: `counted` = it counts for 100% (same rule as the totals in the header), so the
+        // statistics' totals match the library. Activity charts still show every unlock.
+        unlocks.push({ appid: Number(appid), t: a.unlockTimeSec, pct: a.globalPct ?? null, name: a.displayName, game: name, icon: steam.normalizeIconUrl(a.iconUrl), counted: !exclusionReason(a, rules) });
       }
     }
   }
   return { ok: true, unlocks };
+});
+
+// ---------- 2.0: automatic backups ----------
+handle('backup:auto:status', () => autoBackup.status());
+handle('backup:auto:run', () => autoBackup.runNow());
+handle('backup:auto:chooseDir', async () => {
+  const { filePaths, canceled } = await dialog.showOpenDialog(win, {
+    title: 'Platinum Path', defaultPath: autoBackup.folder(), properties: ['openDirectory', 'createDirectory']
+  });
+  if (canceled || !filePaths || !filePaths[0]) return { ok: false, canceled: true };
+  return { ok: true, dir: filePaths[0] };
+});
+handle('backup:auto:openDir', async () => {
+  const dir = autoBackup.folder();
+  try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+  const err = await shell.openPath(dir);
+  return { ok: !err };
 });
 
 handle('backup:export', async () => {
@@ -403,7 +461,8 @@ handle('backup:export', async () => {
 
 handle('backup:import', async (texts = {}) => {
   const { filePaths, canceled } = await dialog.showOpenDialog(win, {
-    title: 'Platinum Path', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }]
+    title: 'Platinum Path', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }],
+    defaultPath: autoBackup.folder() // the automatic copies are the usual place to restore from
   });
   if (canceled || !filePaths || !filePaths[0]) return { ok: false, canceled: true };
   let parsed;
@@ -428,6 +487,7 @@ handle('backup:import', async (texts = {}) => {
   fs.writeFileSync(safety, JSON.stringify(data.exportPayload(), null, 2), 'utf-8');
 
   parsed.apply();
+  try { sync.backfillSummaries(); } catch {}
   sync.schedule();
   enrich.enqueue(data.getSelected());
   return { ok: true, games: parsed.summary.games, safetyCopy: safety };
@@ -448,10 +508,11 @@ handle('hltb:lookup', async (appid, opts = {}) => {
   return { ok: true, hltb: v };
 });
 let hltbAllRunning = false;
-handle('hltb:lookupAll', async () => {
+handle('hltb:lookupAll', async (opts = {}) => {
   if (hltbAllRunning) return { ok: true, running: true };
   hltbAllRunning = true;
-  const ids = Object.values(data.getGames()).filter(g => !g.hltb || g.hltb.error).map(g => g.appid);
+  const ids = Object.values(data.getGames()).filter(g => !g.hltb || g.hltb.error)
+    .filter(g => !opts.unfinished || (Number(g.achTotal) > 0 && Number(g.achUnlocked) < Number(g.achTotal))).map(g => g.appid);
   (async () => {
     let done = 0;
     for (const id of ids) {
@@ -476,6 +537,45 @@ handle('showcase:export', async (texts = {}) => {
   });
   if (canceled || !filePath) return { ok: false, canceled: true };
   const png = await showcase.renderImage({ texts, accent: data.getSettings().themeAccent, steamName: texts.steamName || '' });
+  fs.writeFileSync(filePath, png);
+  return { ok: true, filePath };
+});
+
+// ---------- 2.1: one platinum (celebration, share image) ----------
+handle('platinum:get', (appid) => {
+  const games = showcase.collect();
+  const g = games.find(x => Number(x.appid) === Number(appid));
+  return g ? { ok: true, game: g, total: games.length } : { ok: false, error: 'not_found' };
+});
+handle('platinum:export', async (appid, texts = {}) => {
+  const g = showcase.collect().find(x => Number(x.appid) === Number(appid));
+  if (!g) return { ok: false, error: 'not_found' };
+  const slug = String(g.name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 60);
+  const { filePath, canceled } = await dialog.showSaveDialog(win, {
+    title: 'Platinum Path', defaultPath: `platino-${slug || g.appid}.png`, filters: [{ name: 'PNG', extensions: ['png'] }]
+  });
+  if (canceled || !filePath) return { ok: false, canceled: true };
+  fs.writeFileSync(filePath, await showcase.renderOne({ game: g, texts, accent: data.getSettings().themeAccent }));
+  return { ok: true, filePath };
+});
+
+// ---------- tier list of the year's 100% games ----------
+handle('tier:get', () => ({ ok: true, lists: data.getTierLists() }));
+handle('tier:set', (year, tiers) => {
+  const saved = data.setTierList(year, tiers);
+  return saved ? { ok: true, tiers: saved } : { ok: false, error: 'invalid' };
+});
+handle('tier:export', async (year, texts = {}, format = 'tall') => {
+  const y = Number(year);
+  if (!Number.isInteger(y)) return { ok: false, error: 'invalid' };
+  const fmt = tierlist.FORMATS[format] ? format : 'tall';
+  const { filePath, canceled } = await dialog.showSaveDialog(win, {
+    title: 'Platinum Path',
+    defaultPath: `platinum-path-tier-list-${y}${fmt === 'tall' ? '' : `-${fmt}`}.png`,
+    filters: [{ name: 'PNG', extensions: ['png'] }]
+  });
+  if (canceled || !filePath) return { ok: false, canceled: true };
+  const png = await tierlist.renderImage({ year: y, texts, accent: data.getSettings().themeAccent, format: fmt });
   fs.writeFileSync(filePath, png);
   return { ok: true, filePath };
 });

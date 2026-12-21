@@ -26,11 +26,11 @@
     return `<svg viewBox="0 0 ${w} ${height}" width="${w}" height="${height}" class="chart" role="img">${bars}</svg>`;
   }
 
-  function heatmap(days, maxDay) {
+  function heatmap(days, scale) {
     const size = 11, gap = 3;
     const weeks = Math.ceil((days[0].weekday + days.length) / 7);
     const w = weeks * (size + gap) + 20, h = 7 * (size + gap) + 4;
-    const level = (c) => (c === 0 ? 0 : Math.min(4, Math.ceil((c / Math.max(1, maxDay)) * 4)));
+    const level = (c) => (c === 0 ? 0 : Math.min(4, Math.ceil((c / Math.max(1, scale)) * 4)));
     let col = 0;
     const cells = days.map((d, i) => {
       if (i > 0 && d.weekday === 0) col++;
@@ -50,7 +50,7 @@
     const body = $('statsBody');
     const seq = ++loadSeq;
     if (!body.innerHTML) body.innerHTML = `<div class="muted pad">${escapeHtml(t('common.loading'))}</div>`;
-    const res = await window.api.stats();
+    const [res, sc] = await Promise.all([window.api.stats(), window.api.showcase()]);
     if (seq !== loadSeq || PP.state.view !== 'stats') return;
     const unlocks = (res && res.unlocks) || [];
     const lib = PP.state.library;
@@ -59,6 +59,12 @@
       return;
     }
     const s = L.buildStats(unlocks, lib, new Date());
+    // 2.0: totals count only achievements that count for 100%, like the header of the library
+    // (so the two numbers match). Activity (heatmap, streaks) still shows every unlock.
+    const counted = unlocks.filter(u => u.counted !== false);
+    const yearNow = new Date().getFullYear();
+    const countedYear = counted.filter(u => new Date(u.t * 1000).getFullYear() === yearNow).length;
+    const extra = unlocks.length - counted.length;
     // Select the most recent month with completions by default.
     const withGames = s.monthsDone.filter(m => m.games.length);
     const sel = selectedMonth && s.monthsDone.some(m => m.key === selectedMonth) ? selectedMonth : (withGames.length ? withGames[withGames.length - 1].key : null);
@@ -70,18 +76,20 @@
 
     body.innerHTML = `
       <div class="kpis">
-        <div class="kpi"><b>${fmtNum(s.total)}</b><span>${escapeHtml(t('stats.totalUnlocked'))}</span></div>
-        <div class="kpi"><b>${fmtNum(s.thisYear)}</b><span>${escapeHtml(t('stats.thisYear'))}</span></div>
+        <div class="kpi" title="${escapeHtml(t('bar.achTitle'))}"><b>${fmtNum(counted.length)}</b><span>${escapeHtml(t('stats.totalUnlocked'))}</span></div>
+        <div class="kpi"><b>${fmtNum(countedYear)}</b><span>${escapeHtml(t('stats.thisYear'))}</span></div>
         <div class="kpi"><b>${lib.filter(L.isDone).length}</b><span>${escapeHtml(t('stats.completed'))}</span></div>
         <div class="kpi"><b>${s.streak.current}</b><span>${escapeHtml(t('stats.streak'))}</span></div>
         <div class="kpi"><b>${s.streak.longest}</b><span>${escapeHtml(t('stats.longest'))}</span></div>
       </div>
+      ${extra > 0 ? `<div class="statNote muted">${PP.icon('info')}<span>${escapeHtml(t('stats.extraNote', { n: fmtNum(extra) }))}</span></div>` : ''}
       ${goal > 0 ? `<div class="goalBox"><div>${escapeHtml(t('stats.goal', { year, done: doneYear, goal }))}</div><div class="bigBar"><i style="width:${Math.min(100, doneYear / goal * 100).toFixed(0)}%"></i></div></div>` : ''}
-      <section class="statSection"><h3>${escapeHtml(t('stats.heatmap'))}</h3>${heatmap(s.days, s.maxDay)}</section>
+      <section class="statSection"><h3>${escapeHtml(t('stats.heatmap'))}</h3>${heatmap(s.days, s.scale)}</section>
       <section class="statSection"><h3>${escapeHtml(t('stats.donePerMonth'))}</h3>
         ${barChart(s.monthsDone, { labelOf: m => monthNames[m.month], valueOf: m => m.games.length, keyOf: m => m.key, selected: sel })}
         <div class="muted hint">${escapeHtml(t('stats.clickMonth'))}</div>
         <div id="monthGames" class="monthGames"></div></section>
+      ${recordsHTML((sc && sc.games) || [], lib)}
       ${s.years.length ? `<section class="statSection"><h3>${escapeHtml(t('stats.perYear'))}</h3>
         ${barChart(s.years, { labelOf: y => String(y.year), valueOf: y => y.count, height: 140 })}</section>` : ''}
       ${s.rarest.length ? `<section class="statSection"><h3>${escapeHtml(t('stats.rarest'))}</h3>
@@ -93,6 +101,21 @@
           </div>`).join('')}</div></section>` : ''}
     `;
     renderMonth(sel);
+  }
+
+  // ---------- 2.1: records and milestones ----------
+  function doneItem(g, top, sub) {
+    return `<button type="button" class="doneItem recItem" data-open-game="${Number(g.appid)}">
+      ${PP.coverImg(g)}
+      <span><em>${escapeHtml(top)}</em><b>${escapeHtml(g.name || `App ${g.appid}`)}</b><span class="muted">${escapeHtml(sub)}</span></span></button>`;
+  }
+  function recordsHTML(games, lib) {
+    if (games.length < 2) return ''; // with a single platinum every record is the same game
+    const val = { rarest: v => t('stats.recv.rarest', { v: fmtNum(v, 1) }), fastest: v => t('stats.recv.hours', { v: fmtNum(v, 1) }), longest: v => t('stats.recv.hours', { v: fmtNum(v, 0) }), most: v => t('stats.recv.most', { v: fmtNum(v) }) };
+    const recs = L.records(games);
+    const miles = L.milestones(lib);
+    return `${recs.length ? `<section class="statSection"><h3>${escapeHtml(t('stats.records'))}</h3><div class="doneList">${recs.map(r => doneItem(r.game, t(`stats.rec.${r.key}`), val[r.key](r.value))).join('')}</div></section>` : ''}
+      ${miles.length ? `<section class="statSection"><h3>${escapeHtml(t('stats.milestones'))}</h3><div class="doneList">${miles.map(m => doneItem(m.game, t('plat.no', { n: fmtNum(m.no) }), PP.fmtDate(m.game.completedAtSec ? m.game.completedAtSec * 1000 : null, false))).join('')}</div></section>` : ''}`;
   }
 
   let current = null;
@@ -110,7 +133,7 @@
       <div class="doneList">${m.games.map(g => `
         <button type="button" class="doneItem" data-open-game="${Number(g.appid)}">
           <img src="${safeUrl(g.coverUrl || `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg`)}" alt="" loading="lazy"/>
-          <span><b>${escapeHtml(g.name)}</b><span class="muted">💎 ${escapeHtml(PP.fmtDate(g.completedAtSec * 1000, false))}</span></span>
+          <span><b>${escapeHtml(g.name)}</b><span class="muted">${PP.icon('gem')} ${escapeHtml(PP.fmtDate(g.completedAtSec * 1000, false))}</span></span>
         </button>`).join('')}</div>`;
   }
 
