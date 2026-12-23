@@ -20,6 +20,8 @@ const STALE_GAME = DAY;
 const SETS_V = 2; // 2.1 also keeps what hidden achievements ask for: read once again for older data
 
 let running = null;
+const noQueue = () => ({ only: new Set(), all: false, run: null });
+let queued = noQueue(); // what has to run after the current sync
 let emit = () => {};
 let notify = () => {};
 let timer = null;
@@ -104,11 +106,14 @@ function syncGame(appid, opts = {}) {
 
 async function doSyncGame(appid, { forceSchema = false } = {}) {
   const id = Number(appid);
-  const game = data.getGame(id);
-  if (!game) return null;
+  const known = data.getGame(id);
+  if (!known) return null;
   const cred = credentials();
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
+  const generation = data.getGeneration();
+  // The game can be removed, or a backup imported, while Steam answers: then there is nothing to save.
+  const gone = () => !data.getGame(id) || data.getGeneration() !== generation;
   const ach = data.getAchGame(id);
   const meta = { ...(ach.meta || {}) };
   const prevList = ach.list || {};
@@ -118,7 +123,8 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
 
   // 1) Player achievements (one call). Errors like 'auth'/'private' bubble up.
   const player = await steam.getPlayerAchievements({ key: cred.key, steamId: cred.steamId, appid: id, language: cred.language });
-  if (player.noStats && Number(game.achTotal) > 0) {
+  if (gone()) return null;
+  if (player.noStats && Number(known.achTotal) > 0) {
     // Steam sometimes says "no stats" for a game that does have achievements (outages, games
     // being updated). Never throw away progress we already have because of that.
     data.patchGame(id, { achSyncedAt: now, syncError: null });
@@ -138,6 +144,12 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
       schema = await steam.getSchema({ key: cred.key, appid: id, language: cred.language });
       meta.schemaAt = now;
       meta.lang = cred.language;
+      if (!schema.length) {
+        // Steam sometimes answers with an empty list for a game that has achievements. That is
+        // not "they were all removed": keep what we have and ask again tomorrow.
+        schema = null;
+        meta.schemaAt = now - SCHEMA_TTL + DAY;
+      }
     } catch (err) {
       if (err.kind === 'auth') throw err;
       schema = null; // keep local data
@@ -170,16 +182,22 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
     if (globalPct) meta.pctAt = now;
   }
 
+  // From here to patchGame nothing waits: the merge starts from what is stored now, so notes,
+  // tags or "I don't have this DLC" changed while Steam was answering are kept.
+  if (gone()) return null;
+  const cur = data.getAchGame(id);
+  if (cur.meta && cur.meta.dlcNotOwned) meta.dlcNotOwned = cur.meta.dlcNotOwned;
   const { list, changes } = mergeAchievements({
-    appid: id, prevList, schema, player: player.list, globalPct, nowIso, firstSync, sets
+    appid: id, prevList: cur.list || {}, schema, player: player.list, globalPct, nowIso,
+    firstSync: firstSync || !Object.keys(cur.list || {}).length, sets
   });
 
   normalizeIcons(list);
-  await downloadIcons(id, list);
   data.setAchGame(id, { meta, list });
   data.pushChanges(changes);
 
   const summary = summarize(list, meta);
+  const game = data.getGame(id);
   const comp = completionUpdate(game, summary, now);
   const { justCompleted, justCompletedFirst, regained, ...compPatch } = comp;
   // A finished game is no longer "playing", "100% target" or "on hold".
@@ -192,6 +210,11 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
     playtimeAtSync: game.playtimeMinutes ?? null,
     syncError: null
   });
+
+  // Icons last, on the stored list: the first time they can take a while.
+  await downloadIcons(id, list);
+  if (gone()) return null;
+  data.saveAchievements();
 
   const newlyUnlocked = changes.filter(c => c.changeType === 'unlocked');
   // The rarest one goes in the notice, with its name (it is unlocked: no spoiler any more).
@@ -214,11 +237,26 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
  * @param {object} opts
  * @param {boolean} opts.force     refresh every game (manual "Sync now")
  * @param {number[]} opts.only     restrict to these appids (e.g. just added)
+ *
+ * While one is running, another request joins it, except those it would not cover (games just
+ * added, a new language for the names): these run right after it.
  */
 function syncAll(opts = {}) {
-  if (running) return running;
-  running = doSync(opts).finally(() => { running = null; });
-  return running;
+  if (!running) {
+    running = doSync(opts).finally(() => { running = null; });
+    return running;
+  }
+  if (!opts.only && opts.reason !== 'language') return running;
+  if (opts.only) opts.only.forEach(id => queued.only.add(Number(id)));
+  else queued.all = true;
+  if (!queued.run) {
+    queued.run = running.catch(() => {}).then(() => {
+      const q = queued;
+      queued = noQueue();
+      return syncAll(q.all ? { force: true, reason: 'language' } : { only: [...q.only], reason: 'added' });
+    });
+  }
+  return queued.run;
 }
 
 async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
@@ -285,12 +323,15 @@ async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
     } catch (err) {
       result.errors++;
       data.patchGame(id, { syncError: err.kind || 'error' });
-      if (err.kind === 'auth' || err.kind === 'private' || err.kind === 'ratelimit') { fatal = err.kind; break; }
+      // 'private' is about this game only (the library itself was readable a moment ago):
+      // the rest go on. A wrong key or a rate limit would fail for all of them.
+      if (err.kind === 'auth' || err.kind === 'ratelimit') { fatal = err.kind; break; }
     }
   }
 
   if (fatal) { result.ok = false; result.error = fatal; }
-  if (!only || !data.getLastSync()) data.setLastSync(Date.now());
+  const worked = !fatal && (result.synced > 0 || !result.errors);
+  if (worked && (!only || !data.getLastSync())) data.setLastSync(Date.now());
   result.at = data.getLastSync();
   result.checked = ids.length;
 

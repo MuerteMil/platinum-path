@@ -2,6 +2,10 @@
 // Renders a self-contained HTML page offscreen and returns it as a PNG.
 // Used by the showcase and the recap image exports.
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
 const MAX_H = 16000;
 
 /** Script injected into export pages: broken covers fall back to the new Steam CDN, then to the game name. */
@@ -19,12 +23,16 @@ document.querySelectorAll('img[data-appid]').forEach(function (img) {
 
 async function htmlToPng(html, { width, height = 1200, fixed = false }) {
   const { BrowserWindow } = require('electron');
+  // From a file, not a data: URL: those stop at 2 MB, which a showcase with a few hundred games passes.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'platinum-path-'));
   const w = new BrowserWindow({
     show: false, width, height: Math.min(MAX_H, height), useContentSize: true,
     webPreferences: { offscreen: true, sandbox: true, javascript: true }
   });
   try {
-    await w.loadURL('data:text/html;charset=utf-8;base64,' + Buffer.from(html).toString('base64'));
+    const file = path.join(dir, 'page.html');
+    fs.writeFileSync(file, html, 'utf-8');
+    await w.loadFile(file);
     const end = Date.now() + 12000;
     while (Date.now() < end) {
       const ready = await w.webContents.executeJavaScript('Array.from(document.images).every(i => i.complete) && document.fonts.status === "loaded"');
@@ -41,6 +49,7 @@ async function htmlToPng(html, { width, height = 1200, fixed = false }) {
     return img.toPNG();
   } finally {
     w.destroy();
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
   }
 }
 

@@ -38,9 +38,18 @@ if (!gotLock) {
 }
 
 let win = null;
+let maximizeOnShow = false; // was maximized last time, and has not been shown yet
+
+/** maximize() also shows the window, so it waits until the window has to be seen. */
+function restoreMaximized() {
+  if (!maximizeOnShow) return;
+  maximizeOnShow = false;
+  win.maximize();
+}
 
 function showWindow() {
   if (!win || win.isDestroyed()) { createWindow(true); return; }
+  restoreMaximized();
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -121,11 +130,11 @@ function createWindow(forceShow = false) {
       sandbox: true
     }
   });
-  if (maximized) win.maximize();
-  win.once('ready-to-show', () => { if (forceShow || !START_HIDDEN) win.show(); });
+  maximizeOnShow = maximized;
+  win.once('ready-to-show', () => { if (forceShow || !START_HIDDEN) { restoreMaximized(); win.show(); } });
 
   const saveState = () => {
-    if (!win || win.isDestroyed()) return;
+    if (!win || win.isDestroyed() || maximizeOnShow) return; // not shown yet: keep what is saved
     data.setWindowState({ bounds: win.isMaximized() ? (data.getWindowState() || {}).bounds || win.getBounds() : win.getBounds(), maximized: win.isMaximized() });
   };
   win.on('resize', debounce(saveState, 500));
@@ -241,11 +250,70 @@ function applyLinuxAutostart(enabled) {
   }
 }
 
+// ---------- opening the data ----------
+const DATA_TEXT = {
+  spanish: {
+    unreadable: 'No se puede leer tu biblioteca', unreadableDetail: 'Otro programa puede estar usando el archivo (antivirus, copia en la nube…). No se ha cambiado nada.',
+    retry: 'Reintentar', quit: 'Salir',
+    damaged: 'Un archivo de datos está dañado', damagedDetail: 'Se ha guardado una copia del archivo dañado en la carpeta de datos. Puedes restaurar una copia de seguridad de tu biblioteca.',
+    latest: 'Restaurar la del {d}', choose: 'Elegir otra copia…', without: 'Continuar sin restaurar', bad: 'Ese archivo no es una copia de seguridad válida.'
+  },
+  english: {
+    unreadable: 'Your library cannot be read', unreadableDetail: 'Another program may be using the file (antivirus, cloud sync…). Nothing has been changed.',
+    retry: 'Try again', quit: 'Quit',
+    damaged: 'A data file is damaged', damagedDetail: 'A copy of the damaged file was kept in the data folder. You can restore a backup of your library.',
+    latest: 'Restore the one from {d}', choose: 'Choose another backup…', without: 'Continue without restoring', bad: 'That file is not a valid backup.'
+  }
+};
+
+/** Loads the library. False when it cannot be read and the player prefers to quit. */
+function openData() {
+  const spanish = /^es/i.test(app.getLocale());
+  const T = DATA_TEXT[spanish ? 'spanish' : 'english'];
+  for (;;) {
+    try {
+      data.init({ userData: app.getPath('userData'), safeStorage, locale: app.getLocale() });
+      break;
+    } catch (err) {
+      console.error('[data]', err);
+      const r = dialog.showMessageBoxSync({ type: 'error', title: 'Platinum Path', message: T.unreadable, detail: `${T.unreadableDetail}\n\n${err.file || err.message}`, buttons: [T.retry, T.quit], defaultId: 0, cancelId: 1 });
+      if (r !== 0) return false;
+    }
+  }
+  if (data.wasDamaged()) offerRestore(T, spanish ? 'es-ES' : 'en-GB');
+  return true;
+}
+
+/** A data file was damaged: restore a backup before anything else runs. */
+function offerRestore(T, locale) {
+  const last = autoBackup.list()[0];
+  for (;;) {
+    const options = [
+      ...(last ? [[T.latest.replace('{d}', new Date(last.mtimeMs).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })), () => last.path]] : []),
+      [T.choose, () => (dialog.showOpenDialogSync({ title: 'Platinum Path', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }], defaultPath: autoBackup.folder() }) || [])[0]],
+      [T.without, null]
+    ];
+    const r = dialog.showMessageBoxSync({ type: 'warning', title: 'Platinum Path', message: T.damaged, detail: T.damagedDetail, buttons: options.map(o => o[0]), defaultId: 0, cancelId: options.length - 1, noLink: true });
+    const pick = (options[r] || [])[1];
+    if (!pick) return;
+    const file = pick();
+    if (!file) continue; // cancelled the file dialog: ask again
+    const parsed = readBackup(file);
+    if (parsed.ok) { parsed.apply(); return; }
+    dialog.showMessageBoxSync({ type: 'error', title: 'Platinum Path', message: T.bad });
+  }
+}
+
+function readBackup(file) {
+  try { return data.parseBackup(JSON.parse(fs.readFileSync(file, 'utf-8'))); }
+  catch { return { ok: false, error: 'invalid_file' }; }
+}
+
 // ---------- lifecycle ----------
 app.whenReady().then(() => {
   if (!gotLock) return;
   Menu.setApplicationMenu(null);
-  data.init({ userData: app.getPath('userData'), safeStorage, locale: app.getLocale() });
+  if (!openData()) { app.exit(1); return; }
   if (devMock) devMock.install({ steam, app });
   sync.configure({ emitter: send, notifier: notify });
   enrich.configure({ changed: (ids) => send('library:changed', { appids: ids }) });
@@ -385,10 +453,12 @@ handle('achievements:get', async (appid, opts = {}) => {
   if (!g) return { ok: false, error: 'not_found' };
   // Refresh only if it has been a while, not every time the editor opens.
   const stale = !g.achSyncedAt || Date.now() - g.achSyncedAt > 10 * 60000;
-  if ((opts.refresh || stale) && data.getApiKey() && data.getSettings().steamId && !g.noStats) {
+  const refresh = !!((opts.refresh || stale) && data.getApiKey() && data.getSettings().steamId && !g.noStats);
+  // opts.local: what is stored, at once; `stale` tells the sheet to ask again for the rest.
+  if (refresh && !opts.local) {
     try { await sync.syncGame(appid); } catch (err) { /* show local data */ }
   }
-  return { ok: true, achievements: sync.achievementsForUI(appid), sets: sync.setsForUI(appid), changes: data.getChanges(appid), game: data.getGame(appid) };
+  return { ok: true, stale: refresh, achievements: sync.achievementsForUI(appid), sets: sync.setsForUI(appid), changes: data.getChanges(appid), game: data.getGame(appid) };
 });
 
 handle('achievements:update', (appid, apiName, patch) => {
@@ -465,9 +535,7 @@ handle('backup:import', async (texts = {}) => {
     defaultPath: autoBackup.folder() // the automatic copies are the usual place to restore from
   });
   if (canceled || !filePaths || !filePaths[0]) return { ok: false, canceled: true };
-  let parsed;
-  try { parsed = data.parseBackup(JSON.parse(fs.readFileSync(filePaths[0], 'utf-8'))); }
-  catch { return { ok: false, error: 'invalid_file' }; }
+  const parsed = readBackup(filePaths[0]);
   if (!parsed.ok) return parsed;
 
   const current = Object.keys(data.getGames()).length;
@@ -516,7 +584,7 @@ handle('hltb:lookupAll', async (opts = {}) => {
   (async () => {
     let done = 0;
     for (const id of ids) {
-      try { await hltb.lookup(id); } catch {}
+      try { await hltb.lookup(id, { retryErrors: true }); } catch {}
       done++;
       send('hltb:progress', { done, total: ids.length });
       if (done % 5 === 0 || done === ids.length) send('library:changed', { appids: [] });

@@ -119,7 +119,7 @@
     const lost = lib.filter(L.isLost).sort((a, b) => L.remaining(a) - L.remaining(b));
     const shown = new Set(items.slice(0, 1 + (all ? items.length : FEW)).map(i => Number(i.game.appid)));
     const stalled = L.stalled(lib).filter(g => g.status === 'paused' || !shown.has(Number(g.appid))).slice(0, 4);
-    const noHours = PP.state.settings.hltbEnabled === false ? 0 : items.filter(i => !i.hoursKnown && !(i.game.hltb && i.game.hltb.at)).length;
+    const noHours = PP.state.settings.hltbEnabled === false ? 0 : items.filter(i => !i.hoursKnown && !(i.game.hltb && i.game.hltb.at && !i.game.hltb.error)).length;
 
     let main;
     if (!withAch.length) {

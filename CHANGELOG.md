@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Your notes and changes are kept while Steam answers.** Notes, tags, "does not count" and "I don't have this DLC" set during a refresh could be lost; so could a backup imported or a game removed at that moment.
+- **The game sheet saves only what you change.** It used to send everything, undoing genres or a status that had arrived with the sheet open.
+- **A library file that is busy or damaged no longer means an empty library.** The app waits and offers to try again; if the file is damaged, it offers to restore a backup.
+- An empty answer from Steam no longer leaves a game at 0/0.
+- One private game no longer stops the sync of the rest, and a sync that failed no longer counts as the last one.
+- Games added (or a language chosen) during a sync are done right after it.
+- The sheet shows the stored achievements at once, without waiting for Steam.
+- "Start minimized" works when the window was closed maximized.
+- The showcase can be exported with hundreds of platinums.
+- HowLongToBeat: lookups that failed are tried again when you ask, or after an hour.
+- "Add games" reloads the list when the profile changes or after 10 minutes.
+- The portable ZIP is no longer taken for the installed version when there is an update.
+
 ## 2.1.0
 
 A second full review, this time from a completionist's chair: which 100% to go for next, a celebration you cannot miss, and platinums that are numbered, dated and easy to share.

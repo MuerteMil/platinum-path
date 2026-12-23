@@ -20,7 +20,18 @@ function getState() { return state; }
 function isInstalledBuild() {
   // Linux: only the AppImage can update itself; .deb installs get a link to the release instead.
   if (process.platform === 'linux' && !process.env.APPIMAGE) return false;
-  try { return app.isPackaged && fs.existsSync(path.join(process.resourcesPath, 'app-update.yml')); } catch { return false; }
+  try {
+    if (!app.isPackaged || !fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'))) return false;
+    return process.platform !== 'win32' || hasUninstaller(path.dirname(process.execPath));
+  } catch { return false; }
+}
+
+/**
+ * Windows: the portable ZIP is packed from the same folder as the installer, app-update.yml
+ * included, so that file does not tell them apart. The uninstaller does: only the installer writes it.
+ */
+function hasUninstaller(dir) {
+  return fs.readdirSync(dir).some(n => /^Uninstall .+\.exe$/i.test(n));
 }
 
 function compareVersions(a, b) {
@@ -91,4 +102,4 @@ function install() {
   if (autoUpdater && state.state === 'ready') autoUpdater.quitAndInstall();
 }
 
-module.exports = { init, check, download, install, getState, compareVersions, RELEASES_URL };
+module.exports = { init, check, download, install, getState, compareVersions, RELEASES_URL, _hasUninstaller: hasUninstaller };

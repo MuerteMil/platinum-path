@@ -611,6 +611,88 @@ async function run({ win, app, calls }) {
       await js(`await window.api.setSettings({ language: 'spanish', appearance: 'glass' })`);
       steam.getPlayerAchievements = orig;
     }
+    if (SCENARIO === 'v211') {
+      // 2.1.1: the open sheet and Steam at the same time (needs "fresh" first with the same PP_USER_DATA).
+      const check = (name, ok, info = '') => log(ok ? 'ok  ' : 'FAILED', name, info);
+      const steam = require('../src/main/steam');
+      const data = require('../src/main/data');
+      await sleep(5000);
+      await waitFor(`return PP.state.library.length > 0 && !PP.state.syncing`, 60000);
+      const orig = steam.getPlayerAchievements;
+      const id = 1145360;
+      const open = async () => { await js(`PP.openEditor(${id})`); await waitFor(`return document.querySelectorAll('#achievementsList .achRow').length > 5`); await waitFor(`return !document.getElementById('achRefreshBtn').disabled`); };
+      const close = async () => { await js(`document.querySelector('#editModal [value="cancel"]').click()`); await sleep(700); };
+      const type = (el, v) => js(`const e=document.getElementById('${el}'); e.value=${JSON.stringify(v)}; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}))`);
+      const before = JSON.parse(JSON.stringify(data.getGame(id)));
+
+      // 1) Values that arrive with the sheet open are shown, and not undone by saving something else.
+      data.patchGame(id, { genrePrimary: '', genreSecondary: '', genreLocked: false, status: 'in_progress', notes: '' });
+      await js(`await PP.refreshLibrary()`); await open();
+      await js(`document.getElementById('editGenrePrimary').focus()`); // not even with the cursor there
+      data.patchGame(id, { genrePrimary: 'Action', genreSecondary: 'Indie', status: '' });
+      await js(`await PP.refreshLibrary()`);
+      check('new values shown', await js(`return document.getElementById('editGenreSecondary').value === 'Indie' && document.getElementById('editStatus').value === ''`));
+      await js(`document.getElementById('editNotes').focus()`);
+      await type('editNotes', 'hola'); await sleep(1500);
+      let g = data.getGame(id);
+      check('only what changed is saved', g.notes === 'hola' && g.genrePrimary === 'Action' && g.genreSecondary === 'Indie' && !g.genreLocked && g.status === '', JSON.stringify([g.notes, g.genrePrimary, g.genreSecondary, g.genreLocked, g.status]));
+      // …what the player is typing stays, and is what gets saved
+      await type('editGenreSecondary', 'Roguelike');
+      data.patchGame(id, { genreSecondary: 'Other' }); await js(`await PP.refreshLibrary()`);
+      check('typing is not replaced', await js(`return document.getElementById('editGenreSecondary').value === 'Roguelike'`));
+      await sleep(1500); g = data.getGame(id);
+      check('own genre saved and locked', g.genreSecondary === 'Roguelike' && g.genrePrimary === 'Action' && g.genreLocked === true, JSON.stringify([g.genrePrimary, g.genreSecondary, g.genreLocked]));
+      await type('editNotes', ''); await close();
+      check('a field can be emptied', data.getGame(id).notes === '');
+
+      // 2) Steam is slow: the stored achievements show at once, and a note being written survives.
+      steam.getPlayerAchievements = async (o) => { if (Number(o.appid) === id) await sleep(4000); return orig(o); };
+      data.patchGame(id, { achSyncedAt: 1 });
+      await js(`await PP.refreshLibrary()`);
+      const t0 = Date.now();
+      await js(`PP.openEditor(${id})`);
+      await waitFor(`return document.querySelectorAll('#achievementsList .achRow').length > 5`);
+      check('stored achievements at once', Date.now() - t0 < 2000, `${Date.now() - t0} ms`);
+      const rows = `[...document.querySelectorAll('#achievementsList .achRow')]`;
+      await js(`const r=${rows}[3]; window.__api=r.dataset.api; r.querySelector('[data-ach-act="note"]').click(); const a=r.querySelector('textarea'); a.focus(); a.value='half a no'; a.setSelectionRange(4,4); window.__old=r;`);
+      const other = await js(`const r=${rows}[4]; await window.api.updateAchievement(${id}, r.dataset.api, { tags: ['online'] }); return r.dataset.api`);
+      await waitFor(`return !window.__old.isConnected`, 10000);
+      const api = await js(`return window.__api`);
+      check('half-written note kept', await js(`const a=document.activeElement; return a.tagName === 'TEXTAREA' && a.value === 'half a no' && a.selectionStart === 4 && a.closest('.achRow').dataset.api === window.__api && !!a.closest('#achievementsList')`));
+      check('not saved before time', !data.getAchGame(id).list[api].userNote);
+      check('tag kept through the refresh', JSON.stringify(data.getAchGame(id).list[other].tags) === '["online"]');
+      await js(`document.activeElement.value='a whole note'; document.activeElement.dispatchEvent(new Event('input',{bubbles:true})); document.activeElement.blur()`); await sleep(600);
+      check('note saved when leaving it', data.getAchGame(id).list[api].userNote === 'a whole note', data.getAchGame(id).list[api].userNote);
+      await shot('01-sheet');
+      await close();
+
+      // 3) Closing, or changing game, with the refresh on its way.
+      data.patchGame(id, { achSyncedAt: 1 });
+      await js(`PP.openEditor(${id})`); await sleep(500); await close();
+      const second = await js(`return PP.state.library.find(x => x.appid !== ${id} && x.achTotal > 3).appid`);
+      await js(`PP.openEditor(${second})`); await sleep(5000);
+      check('another sheet is not mixed up', await js(`return document.getElementById('achRefreshBtn').disabled === false && document.querySelectorAll('#achievementsList .achRow').length === PP.gameById(${second}).achTotal`), await js(`return document.querySelectorAll('#achievementsList .achRow').length + '/' + PP.gameById(${second}).achTotal`));
+      await close();
+      steam.getPlayerAchievements = orig;
+
+      // 4) A showcase too big for a data: URL.
+      const { htmlToPng } = require('../src/main/render');
+      const big = await htmlToPng(`<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;background:#c832a0"><p>ñ</p><!--${'x'.repeat(4e6)}--></body>`, { width: 400 }).catch(e => ({ error: e.message }));
+      check('4 MB page exported', Buffer.isBuffer(big) || !!(big && !big.error), big && big.error);
+
+      // 5) "Add games" belongs to the profile it was loaded for.
+      const owned = steam.getOwnedGames;
+      await js(`const h=document.getElementById('ownedHideAdded'); h.checked=false; h.dispatchEvent(new Event('change')); document.getElementById('addGamesBtn').click()`);
+      await waitFor(`return document.querySelectorAll('#ownedList .ownedCard').length > 2`);
+      await js(`document.getElementById('addModal').close()`);
+      const steamId = data.getSettings().steamId;
+      steam.getOwnedGames = async (o) => (await owned(o)).slice(0, 2);
+      await js(`PP.state.settings.steamId = '76561198000000002'; document.getElementById('addGamesBtn').click()`); await sleep(1500);
+      check('list of the new profile', await js(`return document.querySelectorAll('#ownedList .ownedCard').length === 2`), await js(`return document.querySelectorAll('#ownedList .ownedCard').length`));
+      await js(`document.getElementById('addModal').close(); PP.state.settings.steamId = '${steamId}'`);
+      steam.getOwnedGames = owned;
+      data.patchGame(id, before);
+    }
     if (SCENARIO === 'v2') {
       // 2.0 tour (needs a library: run "fresh" first with the same PP_USER_DATA). Spanish UI.
       await waitFor(`return PP.state.library.length > 0`);

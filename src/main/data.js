@@ -54,6 +54,7 @@ let library = null;   // JsonStore
 let achStore = null;  // JsonStore
 let userDataDir = '';
 let initLocale = '';
+let generation = 0;   // goes up when a backup replaces everything (see sync.js)
 
 function init({ userData, safeStorage: ss, locale }) {
   userDataDir = userData;
@@ -72,11 +73,17 @@ function init({ userData, safeStorage: ss, locale }) {
   migrate();
 }
 
+/** True when a data file was damaged and the app started without (part of) it. */
+function wasDamaged() { return !!((library && library.damaged) || (achStore && achStore.damaged)); }
+function getGeneration() { return generation; }
+/** Achievements were changed in place (e.g. the path of a downloaded icon). */
+function saveAchievements() { achStore.save(); }
+
 // ---------- migration ----------
 function migrate() {
   const d = library.data;
   const from = Number(d.schemaVersion) || 2;
-  const fresh = !fs.existsSync(library.file);
+  const fresh = !fs.existsSync(library.file) || library.damaged; // damaged: a copy was already kept
   if (fresh) {
     // First run: use the system language.
     d.settings = { ...d.settings, language: /^es/i.test(String(initLocale || '')) ? 'spanish' : 'english' };
@@ -595,6 +602,7 @@ function parseBackup(json) {
       }
       // Old backups may contain a plain API key: use it only if we have none.
       const legacyKey = (!getApiKey() && settings && settings.steamApiKey) ? String(settings.steamApiKey) : '';
+      generation++;
       const keepEnc = cur.steamApiKeyEnc, keepPlain = cur.steamApiKey;
       library.replaceAll({
         schemaVersion: SCHEMA_VERSION,
@@ -626,7 +634,7 @@ function flushAll() {
 }
 
 module.exports = {
-  init, flushAll, MIN_SYNC_MINUTES,
+  init, flushAll, wasDamaged, getGeneration, saveAchievements, MIN_SYNC_MINUTES,
   getSettings, setSettings, publicSettings, getApiKey, setApiKey, canEncrypt, steamLanguage,
   getIgnored, setIgnored, ACH_TAGS,
   TIERS, getTierLists, setTierList, sanitizeTierLists,

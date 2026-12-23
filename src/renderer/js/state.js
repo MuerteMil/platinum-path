@@ -51,6 +51,7 @@
       state.library = res.games || [];
       state.lastSync = res.lastSync || 0;
       state.syncing = !!res.syncing;
+      if (PP.refreshSheet) PP.refreshSheet(); // the sheet may be open on one of them
     }
     return state.library;
   }

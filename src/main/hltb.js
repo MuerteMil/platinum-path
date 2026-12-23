@@ -10,7 +10,8 @@ const data = require('./data');
 const BASE = 'https://howlongtobeat.com/';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
 const CACHE_OK = 30 * 24 * 3600 * 1000;      // found: refresh monthly
-const CACHE_MISS = 7 * 24 * 3600 * 1000;     // not found / error: retry weekly
+const CACHE_MISS = 7 * 24 * 3600 * 1000;     // not found: retry weekly
+const CACHE_ERROR = 3600 * 1000;             // the site failed: retry in an hour (or when asked to)
 const GAP_MS = 2500;
 
 let fetchImpl = (...a) => fetch(...a);
@@ -136,13 +137,17 @@ async function search(name, appid) {
   return { id: best.game_id, name: best.game_name, comp100: h(best.comp_100), compMain: h(best.comp_main), compPlus: h(best.comp_plus) };
 }
 
-/** Lookup with cache and rate limiting. Returns the stored game.hltb object. */
-function lookup(appid, { force = false } = {}) {
+/**
+ * Lookup with cache and rate limiting. Returns the stored game.hltb object.
+ * retryErrors: the player asked for it, so games whose last lookup failed are tried again now.
+ */
+function lookup(appid, { force = false, retryErrors = false } = {}) {
   const run = async () => {
     const g = data.getGame(appid);
     if (!g || !g.name) return null;
     const c = g.hltb;
-    if (!force && c && c.at && Date.now() - c.at < (c.notFound || c.error ? CACHE_MISS : CACHE_OK)) return c;
+    const ttl = c && c.error ? (retryErrors ? 0 : CACHE_ERROR) : c && c.notFound ? CACHE_MISS : CACHE_OK;
+    if (!force && c && c.at && Date.now() - c.at < ttl) return c;
     const wait = lastCall + GAP_MS - Date.now();
     if (wait > 0) await sleep(wait);
     lastCall = Date.now();

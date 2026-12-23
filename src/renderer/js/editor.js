@@ -11,7 +11,11 @@
   let collections = [];     // being edited in "My data"
   let openSeq = 0;
   let revealed = new Set(); // hidden achievements whose description was asked for (this visit only)
-  let lastSaved = '';       // 2.0: "My data" saves itself; this is what was saved last
+  let saved = null;         // "My data" saves itself; the values it had when loaded or saved last
+  const noEdits = Promise.resolve();
+  let edits = noEdits;      // the last change to an achievement sent to the main process
+  let redrawing = false;
+  const PANELS = { tags: '.achTagPicker', links: '.achLinks', note: '.achNoteEdit' };
   let saveTimer = null;
   let saveChain = Promise.resolve();
 
@@ -103,19 +107,11 @@
   }
 
   function fillForm(g) {
-    $('editStatus').value = g.status || '';
-    $('editRating').value = L.hasValue(g.rating) ? g.rating : '';
-    $('editDifficulty').value = L.hasValue(g.difficulty) ? g.difficulty : '';
-    $('editManualHours').value = L.hasValue(g.manualHours) && Number(g.manualHours) > 0 ? g.manualHours : '';
-    $('editHltbManual').value = L.hasValue(g.hltbManual) && Number(g.hltbManual) > 0 ? g.hltbManual : '';
-    $('editGenrePrimary').value = g.genrePrimary || '';
-    $('editGenreSecondary').value = g.genreSecondary || '';
-    $('editNotes').value = g.notes || '';
-    collections = L.collectionsOf(g).slice();
+    const values = formOf(g);
+    for (const k of Object.keys(values)) setField(k, values[k]);
     $('collectionInput').value = '';
-    renderCollections();
     fillHints(g);
-    lastSaved = formSnapshot();
+    saved = readForm();
     setSaveState('');
 
     const desc = $('editDescription');
@@ -141,20 +137,52 @@
     $('hltbHint').textContent = c ? t('hltb.hint', { h: fmtNum(c, 1) }) : t('hltb.none');
   }
 
+  const FIELDS = {
+    status: 'editStatus', rating: 'editRating', difficulty: 'editDifficulty', manualHours: 'editManualHours', hltbManual: 'editHltbManual',
+    genrePrimary: 'editGenrePrimary', genreSecondary: 'editGenreSecondary', notes: 'editNotes'
+  };
   function readForm() {
+    const out = { collections: collections.slice() };
+    for (const [k, id] of Object.entries(FIELDS)) out[k] = $(id).value.trim();
+    return out;
+  }
+  /** A game's values as the form shows them. */
+  function formOf(g) {
+    const num = (v, positive) => (L.hasValue(v) && (!positive || Number(v) > 0) ? String(v) : '');
     return {
-      status: $('editStatus').value,
-      rating: $('editRating').value,
-      difficulty: $('editDifficulty').value,
-      manualHours: $('editManualHours').value,
-      hltbManual: $('editHltbManual').value,
-      genrePrimary: $('editGenrePrimary').value.trim(),
-      genreSecondary: $('editGenreSecondary').value.trim(),
-      collections: collections.slice(),
-      notes: $('editNotes').value.trim()
+      status: g.status || '', rating: num(g.rating), difficulty: num(g.difficulty),
+      manualHours: num(g.manualHours, true), hltbManual: num(g.hltbManual, true),
+      genrePrimary: g.genrePrimary || '', genreSecondary: g.genreSecondary || '', notes: g.notes || '',
+      collections: L.collectionsOf(g).slice()
     };
   }
-  function formSnapshot() { return JSON.stringify(readForm()); }
+  function setField(k, value) {
+    if (k === 'collections') { collections = value.slice(); renderCollections(); }
+    else $(FIELDS[k]).value = value;
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  /** What the player changed since the form was loaded or saved. Only this is sent, so a value that
+   *  arrived meanwhile (genres from the store, a status cleared by the 100%) is never undone. */
+  function changedFields() {
+    const form = readForm(), out = {};
+    if (saved) for (const k of Object.keys(form)) if (!same(form[k], saved[k])) out[k] = form[k];
+    return out;
+  }
+  const isDirty = () => Object.keys(changedFields()).length > 0;
+
+  /** The library was read again with the sheet open: show new values in the fields nobody touched. */
+  function refreshSheet() {
+    const g = current && saved && $('editModal').open ? PP.gameById(current) : null;
+    if (!g) return;
+    const now = readForm(), next = formOf(g);
+    for (const k of Object.keys(next)) {
+      const el = k === 'collections' ? $('collectionInput') : $(FIELDS[k]);
+      if (!same(now[k], saved[k]) || same(next[k], saved[k]) || document.activeElement === el) continue;
+      setField(k, next[k]);
+      saved[k] = readForm()[k];
+    }
+    fillHints(g);
+  }
 
   function switchTab(tab) {
     document.querySelectorAll('[data-sheettab]').forEach(b => {
@@ -173,7 +201,7 @@
   }
   function scheduleSave(ms = 700) {
     if (!current) return;
-    if (formSnapshot() === lastSaved) return;
+    if (!isDirty()) return;
     setSaveState('pending');
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { saveTimer = null; saveNow(); }, ms);
@@ -185,16 +213,15 @@
     saveChain = saveChain.then(async () => {
       const g = PP.gameById(appid);
       if (!g || appid !== current) return;
-      const snap = formSnapshot();
-      if (snap === lastSaved) { setSaveState(''); return; }
-      const form = readForm();
-      const patch = { appid, ...form };
+      const changes = changedFields();
+      if (!Object.keys(changes).length) { setSaveState(''); return; }
+      const patch = { appid, ...changes };
       // Lock genres only when the user actually changed them, so the store can still
       // fill them in for a game that was saved before its details arrived.
-      if (form.genrePrimary !== (g.genrePrimary || '') || form.genreSecondary !== (g.genreSecondary || '')) patch.genreLocked = true;
+      if ('genrePrimary' in changes || 'genreSecondary' in changes) patch.genreLocked = true;
       const res = await window.api.updateGame(patch);
       if (res && res.ok && res.game) {
-        lastSaved = snap;
+        if (appid === current) Object.assign(saved, changes);
         replaceInLibrary({ ...res.game, hltb: res.game.hltb || g.hltb });
         if (appid === current) { renderHero(PP.gameById(appid)); setSaveState('ok'); }
         PP.render();
@@ -209,7 +236,7 @@
   async function flushSave() {
     if (!current) return;
     if ($('collectionInput').value.trim()) addCollectionFromInput();
-    if (saveTimer || formSnapshot() !== lastSaved) await saveNow(); else await saveChain;
+    if (saveTimer || isDirty()) await saveNow(); else await saveChain;
   }
 
   function replaceInLibrary(game) {
@@ -249,28 +276,87 @@
   async function loadHltb(seq) {
     const g = PP.gameById(current);
     if (!g || PP.state.settings.hltbEnabled === false) return;
-    if (g.hltb && g.hltb.at) return;
+    if (g.hltb && g.hltb.at && !g.hltb.error) return; // after an error it is tried again
     const res = await window.api.hltb(current);
     if (seq !== openSeq || !res || !res.hltb) return;
     const game = PP.gameById(current);
     if (game) { game.hltb = res.hltb; renderHero(game); fillHints(game); }
   }
 
+  /** What is stored is shown at once; then Steam is asked, if it has been a while (or on request). */
   async function loadAchievements(refresh, seq = openSeq) {
-    if (refresh) $('achRefreshBtn').disabled = true;
-    try {
-      const res = await window.api.achievements(current, { refresh });
-      if (seq !== openSeq) return; // another game was opened meanwhile
+    const appid = current;
+    const show = (res) => {
       achievements = (res && res.achievements) || [];
       sets = (res && Array.isArray(res.sets)) ? res.sets : [];
-      if (res && res.game) applyGame(res.game);
-    } catch {
-      achievements = [];
-    } finally {
-      $('achRefreshBtn').disabled = false;
+      if (res && res.game) { applyGame(res.game); refreshSheet(); }
+    };
+    let more = refresh;
+    if (!refresh) {
+      $('achRefreshBtn').disabled = false; // the refresh of the previous sheet may still be on its way
+      const res = await window.api.achievements(appid, { local: true }).catch(() => null);
+      if (seq !== openSeq) return; // another game was opened meanwhile
+      more = !!(res && res.stale);
+      show(res);
+      if (achievements.length || !more) renderAchievements(); // nothing stored yet: "Loading…" stays
+      if (!more) return;
     }
-    renderAchievements();
+    $('achRefreshBtn').disabled = true;
+    try {
+      let res = await window.api.achievements(appid, { refresh });
+      // A note or a tag was changed while Steam answered: read again once it is stored.
+      for (let last = null; last !== edits;) {
+        last = edits;
+        await last;
+        if (seq === openSeq && last !== noEdits) res = await window.api.achievements(appid, { local: true });
+      }
+      if (seq !== openSeq) return;
+      show(res);
+    } catch { /* what was on screen stays */ } finally {
+      if (seq === openSeq) $('achRefreshBtn').disabled = false;
+    }
+    if (seq === openSeq) keepingPanels(renderAchievements);
   }
+
+  /** Draws the list again without closing what the player has open in it (a half-written note…). */
+  function keepingPanels(draw) {
+    const modal = $('editModal'), body = modal.querySelector('.sheetBody');
+    const top = body.scrollTop;
+    const act = document.activeElement;
+    const rowOf = (el) => (el && el.closest ? el.closest('.achRow') : null);
+    // The next target is also in the list below: remember which of the two rows it was.
+    const where = (row) => ({ api: row.dataset.api, box: row.closest('#nextTarget') ? 'nextTarget' : 'achievementsList' });
+    const open = [];
+    modal.querySelectorAll('.achRow').forEach(row => {
+      for (const [kind, sel] of Object.entries(PANELS)) {
+        const box = row.querySelector(sel);
+        if (box && !box.hidden) open.push({ ...where(row), kind, values: [...box.querySelectorAll('input, textarea')].map(x => x.value), form: !!box.querySelector('.newTagForm:not([hidden])') });
+      }
+    });
+    const focus = rowOf(act) ? { ...where(rowOf(act)), i: focusables(rowOf(act)).indexOf(act), sel: 'selectionStart' in act ? [act.selectionStart, act.selectionEnd] : null } : null;
+    redrawing = true; // the note being written is not finished: do not save it because its box goes away
+    try { draw(); } finally { redrawing = false; }
+    const find = ({ api, box }) => {
+      const sel = `.achRow[data-api="${CSS.escape(api)}"]`;
+      return $(box).querySelector(sel) || modal.querySelector(sel);
+    };
+    for (const o of open) {
+      const row = find(o);
+      const box = row && ensurePanel(row, o.kind);
+      if (!box) continue;
+      box.hidden = false;
+      const btn = row.querySelector(`[data-ach-act="${o.kind}"]`);
+      if (btn) btn.setAttribute('aria-expanded', 'true');
+      box.querySelectorAll('input, textarea').forEach((x, i) => { if (o.values[i] != null) x.value = o.values[i]; });
+      const form = box.querySelector('.newTagForm');
+      if (form) form.hidden = !o.form;
+    }
+    const row = focus && find(focus);
+    const el = row && focusables(row)[focus.i];
+    if (el) { el.focus({ preventScroll: true }); if (focus.sel && focus.sel[0] != null) el.setSelectionRange(...focus.sel); }
+    body.scrollTop = top;
+  }
+  const focusables = (row) => [...row.querySelectorAll('button, input, textarea')];
 
   /** New totals from the main process (after a refresh or a "does not count" change). */
   function applyGame(game) {
@@ -493,7 +579,7 @@
   }
   /** Fills a row's picker or note editor the first time it is opened. */
   function ensurePanel(row, kind) {
-    const box = row.querySelector({ tags: '.achTagPicker', links: '.achLinks', note: '.achNoteEdit' }[kind]);
+    const box = row.querySelector(PANELS[kind]);
     if (!box) return null;
     if (!box.dataset.ready) {
       const a = achievements.find(x => x.achievementApiName === row.dataset.api);
@@ -509,7 +595,9 @@
     if (!a) return;
     Object.assign(a, patch);
     if (patch.tags) a.missable = patch.tags.includes('missable');
-    const res = await window.api.updateAchievement(current, apiName, patch);
+    const call = window.api.updateAchievement(current, apiName, patch);
+    edits = call.catch(() => {});
+    const res = await call;
     if (res && res.game) { applyGame(res.game); PP.render(); }
     if (res && Array.isArray(res.sets)) sets = res.sets;
     return res;
@@ -558,7 +646,7 @@
     if (!ok) return;
     clearTimeout(saveTimer); saveTimer = null;
     await window.api.removeGame(current);
-    lastSaved = '';
+    saved = null;
     current = null;
     $('editModal').close();
     PP.toast(t('edit.deleted', { name }), 'ok');
@@ -705,7 +793,7 @@
     });
     panel.addEventListener('focusout', async (e) => {
       const ta = e.target.closest && e.target.closest('textarea[data-ach-note]');
-      if (!ta) return;
+      if (!ta || redrawing) return;
       const api = ta.closest('.achRow').dataset.api;
       const a = achievements.find(x => x.achievementApiName === api);
       const val = ta.value.trim();
@@ -716,5 +804,5 @@
     });
   }
 
-  Object.assign(PP, { openEditor: open, bindEditor: bind, tagsOf, flushSheet: flushSave });
+  Object.assign(PP, { openEditor: open, bindEditor: bind, refreshSheet, tagsOf, flushSheet: flushSave });
 })(window.PP);

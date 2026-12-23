@@ -85,7 +85,8 @@
         // Background syncs fail silently unless credentials are the problem.
         if (manualSync || ['auth', 'private', 'missing_credentials'].includes(res.error)) PP.toast(PP.errorText(res.error), 'error', 8000);
       } else if (manualSync) {
-        PP.toast(res.synced ? t('sync.done', { n: res.synced }) : t('sync.doneNone'), 'ok', 2500);
+        if (res.synced || !res.errors) PP.toast(res.synced ? t('sync.done', { n: res.synced }) : t('sync.doneNone'), 'ok', 2500);
+        if (res.errors) PP.toast(t('sync.someFailed', { n: res.errors }), 'error', 6000);
       }
       // Each game says which achievement it was ('unlocked'); a total only when there are many.
       if (res.newlyUnlocked > 6) PP.toast(t('sync.newUnlocks', { n: res.newlyUnlocked }), 'ok');

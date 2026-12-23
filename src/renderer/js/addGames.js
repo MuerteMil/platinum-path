@@ -4,7 +4,11 @@
 
   let owned = [];          // from Steam
   let selected = new Set();
-  let loaded = false;
+  let loadedFor = '';      // Steam profile the list belongs to ('' = not loaded)
+  let loadedAt = 0;
+  let loadSeq = 0;
+  const FRESH_MS = 10 * 60000; // games bought since then would be missing
+  const profile = () => String(PP.state.settings.steamId || '');
 
   function visibleOwned() {
     const term = PP.logic.norm($('ownedSearch').value).trim();
@@ -53,16 +57,20 @@
     all.indeterminate = nSel > 0 && nSel < selectable.length;
   }
 
-  async function loadOwned() {
-    $('ownedList').innerHTML = `<div class="muted pad">${escapeHtml(t('add.loading'))}</div>`;
+  /** quiet: a list is already on screen; it stays there until the new one arrives. */
+  async function loadOwned({ quiet = false } = {}) {
+    const seq = ++loadSeq, who = profile();
+    if (!quiet) { owned = []; loadedFor = ''; $('ownedList').innerHTML = `<div class="muted pad">${escapeHtml(t('add.loading'))}</div>`; }
     const res = await window.api.ownedGames();
+    if (seq !== loadSeq) return;
     if (!res || !res.ok) {
+      if (quiet) return;
       $('ownedList').innerHTML = `<div class="muted pad">${escapeHtml(t('add.loadError', { reason: PP.errorText(res && res.error) }))}</div>`;
-      loaded = false;
       return;
     }
     owned = res.games || [];
-    loaded = true;
+    loadedFor = who;
+    loadedAt = Date.now();
     renderOwned();
   }
 
@@ -82,10 +90,11 @@
     switchTab('owned');
     $('addModal').showModal();
     // Mark games that are already in the library without reloading from Steam.
-    if (loaded) {
+    if (loadedFor && loadedFor === profile()) {
       const inLib = new Set(PP.state.library.map(g => Number(g.appid)));
       owned.forEach(g => { g.inLibrary = inLib.has(g.appid); });
       renderOwned();
+      if (Date.now() - loadedAt > FRESH_MS) loadOwned({ quiet: true });
     } else {
       await loadOwned();
     }
@@ -142,7 +151,7 @@
 
   function bind() {
     $('addGamesBtn').addEventListener('click', open);
-    $('reloadOwnedBtn').addEventListener('click', loadOwned);
+    $('reloadOwnedBtn').addEventListener('click', () => loadOwned());
     $('ownedSearch').addEventListener('input', PP.debounce(renderOwned, 120));
     $('ownedOnlyStats').addEventListener('change', renderOwned);
     $('ownedHideAdded').addEventListener('change', renderOwned);
