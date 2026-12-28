@@ -53,6 +53,7 @@ async function run({ win, app, calls }) {
       await js(`const a=document.getElementById('selectAllOwned'); a.checked=true; a.dispatchEvent(new Event('change'));`);
       await click('#addCheckedBtn');
       await waitFor(`return PP.state.library.filter(g=>g.achTotal>0).length >= 7 && !PP.state.syncing`, 40000);
+      await js(`PP.setView('library')`); // the first games open "Next platinum"; the cards are here
       await sleep(6000); // enrichment (covers/genres) + now playing poll
       await waitFor(`return !!PP.state.nowPlaying`, 10000);
       await shot('01-library');
