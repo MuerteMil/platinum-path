@@ -241,11 +241,67 @@ function applyLinuxAutostart(enabled) {
   }
 }
 
+// ---------- problems with the data files at start ----------
+const DATA_TEXT = {
+  english: {
+    unreadable: 'Platinum Path could not read your data',
+    unreadableDetail: (f) => `Another program (an antivirus or a sync tool, for example) may be using this file:\n${f}\n\nNothing has been changed. The app will close: wait a moment and open it again.`,
+    damaged: (lib, ach) => (lib && ach ? 'Your library and achievements files are damaged' : lib ? 'Your library file is damaged' : 'Your achievements file is damaged'),
+    found: (d, n) => `There is an automatic backup from ${d} (games: ${n}).`,
+    none: 'No automatic backup was found.',
+    key: 'You will have to enter your Steam API key again.',
+    kept: 'If you go on, the damaged file is kept in the data folder. If you quit, nothing is changed.',
+    restore: 'Restore backup', empty: 'Continue without restoring', quit: 'Quit'
+  },
+  spanish: {
+    unreadable: 'Platinum Path no ha podido leer tus datos',
+    unreadableDetail: (f) => `Puede que otro programa (un antivirus o una herramienta de sincronización, por ejemplo) esté usando este archivo:\n${f}\n\nNo se ha cambiado nada. La app se cerrará: espera un momento y vuelve a abrirla.`,
+    damaged: (lib, ach) => (lib && ach ? 'Los archivos de tu biblioteca y de tus logros están dañados' : lib ? 'El archivo de tu biblioteca está dañado' : 'El archivo de tus logros está dañado'),
+    found: (d, n) => `Hay una copia automática del ${d} (juegos: ${n}).`,
+    none: 'No se ha encontrado ninguna copia automática.',
+    key: 'Tendrás que volver a escribir tu API key de Steam.',
+    kept: 'Si continúas, el archivo dañado se conserva en la carpeta de datos. Si sales, no se cambia nada.',
+    restore: 'Restaurar copia', empty: 'Continuar sin restaurar', quit: 'Salir'
+  }
+};
+function dataText(language) {
+  return DATA_TEXT[language] || (/^es/i.test(app.getLocale()) ? DATA_TEXT.spanish : DATA_TEXT.english);
+}
+
+/** Asks what to do with a damaged file. Returns the backup to restore, null (go on without it) or false (quit). */
+function askDamaged({ library, achievements, backupDir, language }) {
+  const T = dataText(language);
+  const files = [...new Set([backupDir, autoBackup.defaultDir()].filter(Boolean))].flatMap(dir => autoBackup.list(dir))
+    .sort((a, b) => b.name.localeCompare(a.name));
+  const copy = data.firstUsableBackup(files.map(f => f.path));
+  const date = copy ? new Date(copy.json.exportedAt || fs.statSync(copy.file).mtimeMs).toLocaleString(T === DATA_TEXT.spanish ? 'es-ES' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const answers = copy ? ['restore', 'empty', 'quit'] : ['empty', 'quit'];
+  const i = dialog.showMessageBoxSync({
+    type: 'warning', title: 'Platinum Path', message: T.damaged(library, achievements),
+    detail: [copy ? T.found(date, copy.games) : T.none, library ? T.key : '', T.kept].filter(Boolean).join('\n\n'),
+    buttons: answers.map(a => T[a]), defaultId: copy ? 0 : 1, cancelId: answers.length - 1, noLink: true
+  });
+  return { restore: copy && copy.json, empty: null, quit: false }[answers[i]];
+}
+
+/** Loads the data. False when the app must close without writing anything. */
+function loadData() {
+  try {
+    return data.init({ userData: app.getPath('userData'), safeStorage, locale: app.getLocale(), onDamaged: askDamaged });
+  } catch (err) {
+    if (err.kind !== 'store_unreadable') throw err;
+    console.error('[data]', err.message);
+    const T = dataText();
+    dialog.showMessageBoxSync({ type: 'error', title: 'Platinum Path', message: T.unreadable, detail: T.unreadableDetail(err.file), buttons: [T.quit], noLink: true });
+    return false;
+  }
+}
+
 // ---------- lifecycle ----------
 app.whenReady().then(() => {
   if (!gotLock) return;
   Menu.setApplicationMenu(null);
-  data.init({ userData: app.getPath('userData'), safeStorage, locale: app.getLocale() });
+  if (!loadData()) { app.exit(1); return; } // exit() skips before-quit, which would save
   if (devMock) devMock.install({ steam, app });
   sync.configure({ emitter: send, notifier: notify });
   enrich.configure({ changed: (ids) => send('library:changed', { appids: ids }) });
