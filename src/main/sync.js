@@ -19,7 +19,10 @@ const PCT_TTL = 3 * DAY;
 const STALE_GAME = DAY;
 const SETS_V = 2; // 2.1 also keeps what hidden achievements ask for: read once again for older data
 
+const PRIVATE_LIMIT = 3; // private games in a row before deciding that it is the whole profile
+
 let running = null;
+const addedMeanwhile = new Set(); // games added while a sync was running
 let emit = () => {};
 let notify = () => {};
 let timer = null;
@@ -102,6 +105,19 @@ function syncGame(appid, opts = {}) {
   return p;
 }
 
+/** What the player wrote or marked while Steam was answering wins over what was read before. */
+function keepUserChanges(list, meta, current) {
+  for (const [apiName, now] of Object.entries(current.list || {})) {
+    const a = list[apiName];
+    if (!a || !now) continue;
+    a.userNote = now.userNote || '';
+    a.missable = !!now.missable;
+    a.excluded = !!now.excluded;
+    if (Array.isArray(now.tags)) a.tags = now.tags;
+  }
+  if (current.meta && current.meta.dlcNotOwned) meta.dlcNotOwned = current.meta.dlcNotOwned;
+}
+
 async function doSyncGame(appid, { forceSchema = false } = {}) {
   const id = Number(appid);
   const game = data.getGame(id);
@@ -118,6 +134,7 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
 
   // 1) Player achievements (one call). Errors like 'auth'/'private' bubble up.
   const player = await steam.getPlayerAchievements({ key: cred.key, steamId: cred.steamId, appid: id, language: cred.language });
+  if (data.getGame(id) !== game) return null; // removed, or a backup was restored, while waiting
   if (player.noStats && Number(game.achTotal) > 0) {
     // Steam sometimes says "no stats" for a game that does have achievements (outages, games
     // being updated). Never throw away progress we already have because of that.
@@ -176,6 +193,12 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
 
   normalizeIcons(list);
   await downloadIcons(id, list);
+  // Nothing below waits: from here to the last write, nobody else can change the data.
+  if (data.getGame(id) !== game) {
+    if (!data.hasGame(id)) { try { fs.rmSync(data.achievementIconDir(id), { recursive: true, force: true }); } catch {} }
+    return null;
+  }
+  keepUserChanges(list, meta, data.getAchGame(id));
   data.setAchGame(id, { meta, list });
   data.pushChanges(changes);
 
@@ -216,9 +239,21 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
  * @param {number[]} opts.only     restrict to these appids (e.g. just added)
  */
 function syncAll(opts = {}) {
-  if (running) return running;
-  running = doSync(opts).finally(() => { running = null; });
+  if (running) {
+    for (const id of opts.only || []) addedMeanwhile.add(Number(id));
+    return running;
+  }
+  running = doSync(opts)
+    .finally(() => { running = null; })
+    .then((res) => { syncAddedMeanwhile(res); return res; });
   return running;
+}
+
+/** Games added during the last run. If it failed they wait for the next one: they count as never synced. */
+function syncAddedMeanwhile(res) {
+  const only = [...addedMeanwhile].filter(id => { const g = data.getGame(id); return g && !g.achSyncedAt; });
+  addedMeanwhile.clear();
+  if (res.ok && only.length) syncAll({ only, reason: 'added' }).catch(() => {});
 }
 
 async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
@@ -270,6 +305,7 @@ async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
 
   const result = { ok: true, synced: 0, errors: 0, newlyUnlocked: 0, completed: [], newAch: [] };
   let fatal = null;
+  let privateInARow = 0;
   for (let i = 0; i < toSync.length; i++) {
     const id = toSync[i];
     const g = data.getGame(id);
@@ -277,6 +313,7 @@ async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
     try {
       const r = await syncGame(id);
       result.synced++;
+      privateInARow = 0;
       if (r) {
         result.newlyUnlocked += r.newlyUnlocked.length;
         if (r.completed) result.completed.push({ appid: r.appid, name: r.name });
@@ -285,7 +322,9 @@ async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
     } catch (err) {
       result.errors++;
       data.patchGame(id, { syncError: err.kind || 'error' });
-      if (err.kind === 'auth' || err.kind === 'private' || err.kind === 'ratelimit') { fatal = err.kind; break; }
+      // One private game is only that game; several in a row are the profile.
+      privateInARow = err.kind === 'private' ? privateInARow + 1 : 0;
+      if (err.kind === 'auth' || err.kind === 'ratelimit' || privateInARow >= PRIVATE_LIMIT) { fatal = err.kind; break; }
     }
   }
 
