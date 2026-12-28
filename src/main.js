@@ -439,12 +439,15 @@ handle('steam:searchStore', async (term) => {
 handle('achievements:get', async (appid, opts = {}) => {
   const g = data.getGame(appid);
   if (!g) return { ok: false, error: 'not_found' };
+  const canAsk = !!data.getApiKey() && !!data.getSettings().steamId && !g.noStats;
   // Refresh only if it has been a while, not every time the editor opens.
-  const stale = !g.achSyncedAt || Date.now() - g.achSyncedAt > 10 * 60000;
-  if ((opts.refresh || stale) && data.getApiKey() && data.getSettings().steamId && !g.noStats) {
-    try { await sync.syncGame(appid); } catch (err) { /* show local data */ }
+  const stale = canAsk && (!g.achSyncedAt || Date.now() - g.achSyncedAt > 10 * 60000);
+  // `local`: what is saved, at once. The sheet shows it first and asks Steam (if `stale`) afterwards.
+  let failed = false;
+  if (!opts.local && (stale || (opts.refresh && canAsk))) {
+    try { await sync.syncGame(appid); } catch (err) { failed = true; /* show local data */ }
   }
-  return { ok: true, achievements: sync.achievementsForUI(appid), sets: sync.setsForUI(appid), changes: data.getChanges(appid), game: data.getGame(appid) };
+  return { ok: true, stale, failed, achievements: sync.achievementsForUI(appid), sets: sync.setsForUI(appid), changes: data.getChanges(appid), game: data.getGame(appid) };
 });
 
 handle('achievements:update', (appid, apiName, patch) => {

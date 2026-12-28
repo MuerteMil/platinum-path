@@ -10,6 +10,8 @@
   let sets = [];            // Steam achievement sets with progress (empty when the game has none)
   let collections = [];     // being edited in "My data"
   let openSeq = 0;
+  let fresh = false;        // Steam brought new data that is not on screen yet
+  let edits = 0;            // notes, tags… changed in this sheet (see showFresh)
   let revealed = new Set(); // hidden achievements whose description was asked for (this visit only)
   let lastSaved = '';       // 2.0: "My data" saves itself; this is what was saved last
   let saveTimer = null;
@@ -256,20 +258,84 @@
     if (game) { game.hltb = res.hltb; renderHero(game); fillHints(game); }
   }
 
+  /**
+   * What is saved is shown at once; Steam is asked afterwards, only if it has been a while
+   * (or with the Refresh button), and the list is updated when it answers.
+   */
   async function loadAchievements(refresh, seq = openSeq) {
-    if (refresh) $('achRefreshBtn').disabled = true;
-    try {
-      const res = await window.api.achievements(current, { refresh });
+    const id = current;
+    fresh = false;
+    setSyncState('');
+    let stale = refresh;
+    if (!refresh) {
+      const res = await window.api.achievements(id, { local: true }).catch(() => null);
       if (seq !== openSeq) return; // another game was opened meanwhile
-      achievements = (res && res.achievements) || [];
-      sets = (res && Array.isArray(res.sets)) ? res.sets : [];
-      if (res && res.game) applyGame(res.game);
-    } catch {
-      achievements = [];
-    } finally {
-      $('achRefreshBtn').disabled = false;
+      stale = !!(res && res.stale);
+      takeAchievements(res);
+      if (achievements.length || !stale) renderAchievements(); // nothing saved yet: "Loading…" stays
     }
-    renderAchievements();
+    if (!stale) return;
+    setSyncState('busy');
+    const res = await window.api.achievements(id, { refresh: true }).catch(() => null);
+    if (seq !== openSeq) return;
+    setSyncState(!res || !res.ok || res.failed ? 'err' : '');
+    fresh = true;
+    await showFresh(seq);
+  }
+
+  function takeAchievements(res) {
+    achievements = (res && res.achievements) || [];
+    sets = (res && Array.isArray(res.sets)) ? res.sets : [];
+    if (res && res.game) applyGame(res.game);
+  }
+
+  /** Notes, tags or links open in a row: the list is not redrawn under the player's hands. */
+  const panelOpen = () => !!$('editModal').querySelector('.achTagPicker:not([hidden]), .achNoteEdit:not([hidden]), .achLinks:not([hidden])');
+
+  /** Shows what Steam brought, now or as soon as the open panel is closed. */
+  async function showFresh(seq = openSeq) {
+    if (!fresh || panelOpen()) return;
+    const before = edits;
+    const res = await window.api.achievements(current, { local: true }).catch(() => null);
+    if (seq !== openSeq || !fresh || panelOpen()) return;
+    if (before !== edits) return showFresh(seq); // something was marked meanwhile: read it again
+    fresh = false;
+    if (!res || !res.ok) { if (!achievements.length) renderAchievements(); return; }
+    const same = achievements.length && JSON.stringify([achievements, sets]) === JSON.stringify([res.achievements, res.sets]);
+    takeAchievements(res);
+    if (!same) keepingPlace(renderAchievements);
+  }
+
+  /** Redraws the list without moving what the player is looking at, nor the keyboard focus. */
+  function keepingPlace(draw) {
+    const body = $('editModal').querySelector('.sheetBody');
+    const top = body.getBoundingClientRect().top;
+    const key = (r) => `${r.dataset.api}|${r.classList.contains('unlocked')}`; // one just unlocked goes elsewhere
+    const rows = () => [...$('achievementsList').querySelectorAll('.achRow')];
+    const seen = body.scrollTop > 0 ? rows().filter(r => r.getBoundingClientRect().bottom > top).slice(0, 12).map(r => [key(r), r.getBoundingClientRect().top]) : [];
+    const el = document.activeElement;
+    const row = el && el.closest && el.closest('.achRow');
+    const focus = row && [row.dataset.api, el.dataset.achAct];
+    draw();
+    const now = new Map(rows().map(r => [key(r), r]));
+    const anchor = seen.find(([k]) => now.has(k));
+    if (anchor) body.scrollTop += now.get(anchor[0]).getBoundingClientRect().top - anchor[1];
+    if (focus && focus[1]) {
+      const b = $('editModal').querySelector(`.achRow[data-api="${CSS.escape(focus[0])}"] [data-ach-act="${focus[1]}"]`);
+      if (b) b.focus({ preventScroll: true });
+    }
+  }
+
+  /** '' | 'busy' (asking Steam) | 'err' (it did not answer: what is shown is what was saved). */
+  function setSyncState(state) {
+    const box = $('achSync');
+    const g = PP.gameById(current) || {};
+    const text = state === 'busy' ? t('ach.refreshing')
+      : state === 'err' ? (achievements.length && g.achSyncedAt ? t('ach.refreshFailedSaved', { ago: timeAgo(g.achSyncedAt) }) : t('ach.refreshFailed')) : '';
+    box.className = `achSync muted ${state}`;
+    box.innerHTML = text ? `${PP.icon(state === 'err' ? 'alert' : 'sync')} ${escapeHtml(text)}` : '';
+    box.title = state === 'err' ? text : '';
+    $('achRefreshBtn').disabled = state === 'busy';
   }
 
   /** New totals from the main process (after a refresh or a "does not count" change). */
@@ -345,6 +411,7 @@
   }
 
   function renderAchievements() {
+    if (fresh) setTimeout(showFresh); // redrawing closed the open panels: what was waiting can be shown
     const list = $('achievementsList');
     const g = PP.gameById(current) || {};
     const live = achievements.filter(a => !notCounted(a)); // what counts for 100%, as Steam counts it
@@ -507,6 +574,7 @@
   async function updateAch(apiName, patch) {
     const a = achievements.find(x => x.achievementApiName === apiName);
     if (!a) return;
+    edits++;
     Object.assign(a, patch);
     if (patch.tags) a.missable = patch.tags.includes('missable');
     const res = await window.api.updateAchievement(current, apiName, patch);
@@ -595,6 +663,7 @@
       const box = e.target.closest('[data-dlc-owned]');
       if (!box) return;
       box.disabled = true;
+      edits++;
       const res = await window.api.setDlcOwned(current, Number(box.dataset.dlcOwned), box.checked);
       if (res && res.ok) {
         if (Array.isArray(res.sets)) sets = res.sets;
@@ -683,8 +752,9 @@
       if (!box) return;
       box.hidden = !box.hidden;
       btn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
-      if (!box.hidden && btn.dataset.achAct === 'note') box.querySelector('textarea').focus();
-      if (!box.hidden && btn.dataset.achAct === 'tags') { const first = box.querySelector('[data-tag]'); if (first) first.focus(); }
+      if (box.hidden) { showFresh(); return; }
+      if (btn.dataset.achAct === 'note') box.querySelector('textarea').focus();
+      if (btn.dataset.achAct === 'tags') { const first = box.querySelector('[data-tag]'); if (first) first.focus(); }
     });
     panel.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;

@@ -101,6 +101,10 @@ html.glass .viewToggle .btn.primary, html.glass .btn.tab.primary, html.glass [da
 .dangerZone b { font-size: 13.5px; }
 .dangerZone .muted { margin-top: 3px; }
 html.glass .tagToggle.on { background: var(--soft); border-color: var(--soft-line); } /* glass.css paints every tag the same */
+.achSync { margin-left: auto; align-self: center; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.achSync .ico { width: 13px; height: 13px; }
+.achSync.busy .ico { animation: ppSpin 1.1s linear infinite; }
+.achSync.err { color: #ffe2a8; }
 .achTools { gap: 6px; }
 .achTool { width: var(--tap); height: var(--tap); display: grid; place-items: center; color: var(--muted); }
 .achTool .ico { width: 16px; height: 16px; }

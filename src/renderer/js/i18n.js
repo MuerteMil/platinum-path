@@ -395,6 +395,8 @@
 
     'ach.title': 'Logros',
     'ach.refresh': 'Actualizar',
+    'ach.refreshFailed': 'No se ha podido consultar Steam.',
+    'ach.refreshFailedSaved': 'No se ha podido consultar Steam. Datos guardados {ago}.',
     'ach.f.all': 'Todos',
     'ach.f.locked': 'Pendientes',
     'ach.f.unlocked': 'Desbloqueados',
@@ -1058,6 +1060,8 @@
 
     'ach.title': 'Achievements',
     'ach.refresh': 'Refresh',
+    'ach.refreshFailed': 'Could not reach Steam.',
+    'ach.refreshFailedSaved': 'Could not reach Steam. Data saved {ago}.',
     'ach.f.all': 'All',
     'ach.f.locked': 'Locked',
     'ach.f.unlocked': 'Unlocked',
