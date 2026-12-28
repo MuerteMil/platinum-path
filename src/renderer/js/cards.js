@@ -253,6 +253,7 @@
     updateNav();
     updateFilterBadge();
     numbers = L.platinumNumbers(st.library);
+    PP.renderNewAch();
     if (st.view === 'plan') { PP.renderPlan(); return; }
     if (st.view === 'showcase') { PP.renderShowcase(); return; }
     if (st.view === 'tierlist') { PP.renderTierList(); return; }

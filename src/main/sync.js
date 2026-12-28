@@ -118,6 +118,28 @@ function keepUserChanges(list, meta, current) {
   if (current.meta && current.meta.dlcNotOwned) meta.dlcNotOwned = current.meta.dlcNotOwned;
 }
 
+/**
+ * The "new achievements" notice of a finished game: how many arrived since it was at 100%, and
+ * which DLCs they may come from. `alert` is what this sync says: a new one, null (100% again) or nothing.
+ */
+function newAchNotice(game, alert, summary, list, meta) {
+  const open = game.newAchAlert;
+  if (alert === undefined && open) {
+    alert = { at: open.at, added: (Number(open.added) || 0) + Math.max(0, summary.achTotal - (Number(game.achTotal) || 0)) };
+  }
+  if (!alert) return alert;
+  // Only a DLC that is all new and has nothing unlocked: otherwise the player clearly has it.
+  const since = new Date(alert.at).toISOString();
+  const dlc = new Map();
+  for (const s of setProgress(list, meta)) {
+    if (!s.dlcAppId || !s.owned || !s.total) continue;
+    const isNew = !s.unlocked && Object.values(list).every(a => (Number(a.groupId) || 0) !== s.id || a.firstSeenAt >= since);
+    if (!isNew) dlc.set(s.dlcAppId, null);
+    else if (!dlc.has(s.dlcAppId)) dlc.set(s.dlcAppId, { appid: s.dlcAppId, name: s.name || '' });
+  }
+  return { ...alert, dlc: [...dlc.values()].filter(Boolean) };
+}
+
 async function doSyncGame(appid, { forceSchema = false } = {}) {
   const id = Number(appid);
   const game = data.getGame(id);
@@ -205,6 +227,9 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
   const summary = summarize(list, meta);
   const comp = completionUpdate(game, summary, now);
   const { justCompleted, justCompletedFirst, regained, ...compPatch } = comp;
+  const hadNotice = game.newAchAlert;
+  const notice = newAchNotice(game, compPatch.newAchAlert, summary, list, meta);
+  if (notice !== undefined) compPatch.newAchAlert = notice;
   // A finished game is no longer "playing", "100% target" or "on hold".
   if (justCompleted && game.status) compPatch.status = '';
   data.patchGame(id, {
@@ -228,7 +253,7 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
     added: changes.filter(c => c.changeType === 'added').length,
     completed: justCompleted && !firstSync && !firstSets, // no celebrations for old data or new counting rules
     regained,
-    newAchAlert: !!compPatch.newAchAlert
+    newAchAlert: !!notice && notice.added > (hadNotice ? Number(hadNotice.added) || 0 : 0)
   };
 }
 
@@ -398,6 +423,12 @@ function setDlcOwned(appid, dlcAppId, owned) {
   if (owned) notOwned.delete(dlc); else notOwned.add(dlc);
   meta.dlcNotOwned = [...notOwned];
   data.setAchGame(id, { ...ach, meta });
+  const game = data.getGame(id);
+  const notice = game.newAchAlert;
+  if (!owned && notice && (notice.dlc || []).some(d => d.appid === dlc)) {
+    const gone = game.achTotal - summarize(ach.list || {}, meta).achTotal;
+    data.patchGame(id, { newAchAlert: { ...notice, added: Math.max(1, notice.added - gone), dlc: notice.dlc.filter(d => d.appid !== dlc) } });
+  }
   return recompute(id, { countingChanged: true });
 }
 

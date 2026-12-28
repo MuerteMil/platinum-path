@@ -347,6 +347,13 @@ dialog.celebrate::backdrop { background: rgba(4, 5, 9, .72); }
 .revealBtn .ico { width: 14px; height: 14px; }
 .achLinks { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 
+/* ---------- new achievements on finished games ---------- */
+.newAch { max-width: 1400px; margin: 0 auto 16px; padding: 10px 12px; border-radius: 16px; border: 1px solid rgba(var(--warn), .5); background: rgba(var(--warn), .1); display: grid; gap: 6px; justify-items: start; font-size: 13px; }
+.newAch[hidden] { display: none; }
+.newAchHead, .newAchRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; }
+.newAchHead b, .newAchText { flex: 1; min-width: 200px; }
+.newAchText b { margin-right: 4px; }
+
 /* ---------- records ---------- */
 .recItem img { width: 92px; }
 .recItem em { font-style: normal; font-size: 12px; color: #ffdf8a; font-weight: 700; }
