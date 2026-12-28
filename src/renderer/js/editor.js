@@ -41,12 +41,12 @@
   }
 
   // ---------- hero ----------
-  function ring(p, done) {
+  function ring(p, label, done) {
     const r = 26, c = 2 * Math.PI * r;
     return `<svg class="ring ${done ? 'done' : ''}" viewBox="0 0 64 64" aria-hidden="true">
       <circle cx="32" cy="32" r="${r}" class="ringBg"/>
       <circle cx="32" cy="32" r="${r}" class="ringFg" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - p / 100)).toFixed(1)}"/>
-      <text x="32" y="37" text-anchor="middle">${Math.floor(p)}%</text></svg>`;
+      <text x="32" y="37" text-anchor="middle">${label}%</text></svg>`;
   }
 
   function renderHero(g) {
@@ -73,7 +73,7 @@
     const h = L.hltbHours(g);
     const left = L.hltbLeft(g);
     const stats = [];
-    stats.push(`<div class="hStat ringStat">${ring(has ? p : 0, done)}<div><span>${escapeHtml(t('hero.progress'))}</span><b>${has ? `${Number(g.achUnlocked) || 0}/${Number(g.achTotal)}` : escapeHtml(g.noStats ? t('card.noAch') : '—')}</b></div></div>`);
+    stats.push(`<div class="hStat ringStat">${ring(has ? p : 0, L.pctInt(g.achUnlocked, g.achTotal), done)}<div><span>${escapeHtml(t('hero.progress'))}</span><b>${has ? `${Number(g.achUnlocked) || 0}/${Number(g.achTotal)}` : escapeHtml(g.noStats ? t('card.noAch') : '—')}</b></div></div>`);
     stats.push(`<div class="hStat"><span>${escapeHtml(t('hero.hours'))}</span><b>${fmtNum(L.effectiveHours(g), 1)}</b></div>`);
     stats.push(`<div class="hStat"><span>${escapeHtml(t('hero.difficulty'))}</span><b>${d.value == null ? '—' : `${d.estimated ? '~' : ''}${d.value}/10`}</b>${d.estimated ? `<small>${escapeHtml(t('hero.estimated'))}</small>` : ''}</div>`);
     if (PP.state.settings.hltbEnabled !== false || g.hltbManual) {
@@ -315,7 +315,7 @@
 
   function setHeadHTML(s, shown) {
     const done = s.total > 0 && s.unlocked >= s.total;
-    const p = s.total ? Math.floor((s.unlocked / s.total) * 100) : 0;
+    const p = L.pctInt(s.unlocked, s.total);
     const kind = s.dlcAppId ? 'dlc' : 'base';
     const owned = s.dlcAppId ? `<label class="check setOwned"><input type="checkbox" data-dlc-owned="${s.dlcAppId}" ${s.owned ? 'checked' : ''}/> <span>${escapeHtml(t('sets.owned'))}</span></label>` : '';
     const state = !s.owned ? `<span class="setOff">${escapeHtml(t('sets.off'))}</span>`

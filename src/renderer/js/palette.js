@@ -72,7 +72,7 @@
   function gameItems() {
     return PP.state.library.map(g => {
       const has = Number(g.achTotal) > 0;
-      const sub = has ? `${Number(g.achUnlocked) || 0}/${Number(g.achTotal)} · ${fmtNum(L.pct(g.achUnlocked, g.achTotal), 0)}%` : '';
+      const sub = has ? `${Number(g.achUnlocked) || 0}/${Number(g.achTotal)} · ${L.pctInt(g.achUnlocked, g.achTotal)}%` : '';
       return { group: 'game', game: g, label: g.name || `App ${g.appid}`, sub, run: () => PP.openEditor(Number(g.appid)) };
     });
   }

@@ -32,7 +32,7 @@
 
     const genres = [g.genrePrimary, g.genreSecondary].filter(Boolean).join(' · ');
     const progressText = hasAch
-      ? `<b>${Number(g.achUnlocked) || 0}</b>/${Number(g.achTotal) || 0} · ${p.toFixed(0)}%${!done && left ? ` · ${escapeHtml(t('card.left', { n: left }))}` : ''}`
+      ? `<b>${Number(g.achUnlocked) || 0}</b>/${Number(g.achTotal) || 0} · ${L.pctInt(g.achUnlocked, g.achTotal)}%${!done && left ? ` · ${escapeHtml(t('card.left', { n: left }))}` : ''}`
       : (g.noStats ? escapeHtml(t('card.noAch')) : '—');
 
     return `
@@ -49,7 +49,7 @@
         </div>
         <div class="body">
           <div class="title" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
-          <div class="progress ${done ? 'full' : ''}" role="progressbar" aria-valuenow="${p.toFixed(0)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${hasAch ? p.toFixed(1) : 0}%"></i></div>
+          <div class="progress ${done ? 'full' : ''}" role="progressbar" aria-valuenow="${L.pctInt(g.achUnlocked, g.achTotal)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${hasAch ? p.toFixed(1) : 0}%"></i></div>
           <div class="progressText muted">${progressText}</div>
           <div class="meta">
             <div class="pill"><span class="k">${escapeHtml(t('card.hours'))}</span><b>${fmtNum(L.effectiveHours(g), 1)}</b></div>

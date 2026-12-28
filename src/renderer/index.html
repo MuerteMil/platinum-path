@@ -40,7 +40,7 @@
     <div class="menuWrap">
       <button class="navItem" type="button" id="moreBtn" aria-haspopup="true" aria-expanded="false"><i data-icon="more"></i><span data-i18n="more.title"></span></button>
       <div class="menu up" id="moreMenu" role="menu" hidden>
-        <button type="button" role="menuitem" id="paletteFromMenu"><i data-icon="command"></i><span data-i18n="palette.open"></span><kbd>Ctrl K</kbd></button>
+        <button type="button" role="menuitem" id="paletteFromMenu"><i data-icon="prompt"></i><span data-i18n="palette.open"></span><kbd>Ctrl K</kbd></button>
         <button type="button" role="menuitem" id="shortcutsBtn"><i data-icon="keyboard"></i><span data-i18n="keys.title"></span><kbd>?</kbd></button>
         <div class="ctxSep"></div>
         <button type="button" role="menuitem" id="exportBtn"><i data-icon="download"></i><span data-i18n="backup.export"></span></button>
@@ -86,7 +86,7 @@
       </div>
     </div>
     <div class="controls">
-      <button class="btn iconOnly paletteBtn" id="paletteBtn" type="button" data-i18n-title="palette.openShort" data-i18n-aria-label="palette.openShort"><i data-icon="command"></i></button>
+      <button class="btn iconOnly paletteBtn" id="paletteBtn" type="button" data-i18n-title="palette.openShort" data-i18n-aria-label="palette.openShort"><i data-icon="prompt"></i></button>
       <button class="btn primary" id="addGamesBtn" type="button" data-i18n-aria-label="add.button"><i data-icon="plus"></i><span data-i18n="add.button"></span></button>
       <button class="btn" id="syncBtn" type="button" data-i18n-aria-label="sync.button"><i data-icon="sync" class="syncIco"></i><span id="syncLabel" data-i18n="sync.button"></span></button>
     </div>
@@ -314,6 +314,10 @@
       <section data-addpane="owned">
         <div class="row">
           <input id="ownedSearch" type="search" data-i18n-placeholder="add.filterPh" autocomplete="off" class="grow"/>
+          <select id="ownedSort" data-i18n-title="sort.title" data-i18n-aria-label="sort.title">
+            <option value="hours" data-i18n="add.sortHours"></option>
+            <option value="name" data-i18n="sort.name"></option>
+          </select>
           <button class="btn" id="reloadOwnedBtn" type="button" data-i18n="add.reload"></button>
         </div>
         <div class="row optionsRow">
@@ -514,7 +518,7 @@
           <li data-i18n="wizard.key2"></li>
           <li data-i18n="wizard.key3"></li>
         </ol>
-        <button class="btn small" type="button" data-external-url="https://steamcommunity.com/dev/apikey" data-i18n="wizard.openKeyPage"></button>
+        <button class="btn" id="wizardOpenKey" type="button" data-external-url="https://steamcommunity.com/dev/apikey" data-i18n="wizard.openKeyPage"></button>
         <label for="wizardKey" class="wLabel" data-i18n="settings.apiKey"></label>
         <input id="wizardKey" type="password" autocomplete="off" spellcheck="false"/>
         <div class="muted hint" id="wizardKeySaved" data-i18n="wizard.keySaved" hidden></div>

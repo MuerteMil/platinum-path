@@ -221,7 +221,7 @@ dialog.palette { width: min(640px, calc(100vw - 24px)); padding: 0; margin-top: 
   #sidebar .navItem i { width: auto; }
   .menu.up { left: 0; min-width: 260px; }
 }
-.navCount.zero, .navItem:not(.on) .navCount:is([data-zero]) { opacity: .45; }
+.navCount.zero, .navItem:not(.on) .navCount:is([data-zero]) { opacity: .75; }
 .stat.warnStale { border-color: rgba(var(--warn), .45); }
 
 /* header: one line at common widths; button texts give way to icons before anything wraps */
