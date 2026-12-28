@@ -24,7 +24,7 @@
       if (miss) info += ` · <span class="npMiss">${PP.icon('alert')} ${escapeHtml(t('now.missable', { n: miss }))}</span>`;
     }
     box.innerHTML = `<span class="npDot"></span><b>${escapeHtml(t('now.playing'))}:</b> <span class="npName">${escapeHtml((g && g.name) || np.name)}</span>
-      ${g ? `<span class="muted">${info}</span><button class="btn small primary" type="button" data-np="open">${escapeHtml(t('now.open'))}</button>`
+      ${g ? `<span class="muted">${info}</span><button class="btn small" type="button" data-np="open">${escapeHtml(t('now.open'))}</button>`
           : `<span class="muted">${escapeHtml(t('now.notInLib'))}</span><button class="btn small" type="button" data-np="add">${escapeHtml(t('now.add'))}</button>`}`;
     box.hidden = false;
     updateStickyOffset();
@@ -127,7 +127,7 @@
     const from = dlc.map(d => d.name).filter(Boolean).join(', ');
     return `<div class="newAchRow" data-appid="${Number(g.appid)}">
       <span class="newAchText"><b>${escapeHtml(name)}</b> ${escapeHtml(t('newAch.count', { n: Number(a.added) || 1 }))}${from ? ` <span class="muted">DLC: ${escapeHtml(from)}</span>` : ''}</span>
-      <button class="btn small primary" type="button" data-newach="open">${escapeHtml(t('newAch.open'))}</button>
+      <button class="btn small" type="button" data-newach="open">${escapeHtml(t('newAch.open'))}</button>
       ${dlc.map(d => `<button class="btn small" type="button" data-newach="dlc" data-dlc="${Number(d.appid)}" title="${escapeHtml(t('newAch.noDlcHint'))}">${escapeHtml(dlc.length > 1 && d.name ? t('newAch.noDlcName', { d: d.name }) : t('newAch.noDlc'))}</button>`).join('')}
       <button class="iconbtn" type="button" data-newach="close" title="${escapeHtml(t('newAch.close'))}" aria-label="${escapeHtml(`${t('newAch.close')}: ${name}`)}">${PP.icon('close')}</button>
     </div>`;

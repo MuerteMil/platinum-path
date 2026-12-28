@@ -92,13 +92,11 @@ html.glass #appHeader { top: 10px; left: var(--side-w); right: 10px; border-radi
 html.glass .sideFoot { border-top-color: var(--border-soft); }
 html.glass .logo { border-radius: 10px; }
 
-/* navigation: the open view is a pill in the game's colours, as Steam's open tab in Glass Dusk */
+/* navigation: the open view is a pill in a soft tone of the action colour */
 html.glass .navItem { border-radius: 999px; color: rgba(238, 241, 248, .82); }
 html.glass .navItem:hover { background: rgba(255, 255, 255, .07); }
 html.glass .navItem.on {
-  background: var(--accent-fill); border-color: transparent; color: #fff;
-  box-shadow: 0 6px 18px -6px rgba(var(--accent-rgb), .7);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .25);
+  background: var(--soft); border-color: var(--soft-line); color: #fff;
 }
 html.glass .navTitle, html.glass .statSection h3 { letter-spacing: .14em; font-size: 12px; color: var(--faint); }
 
@@ -130,12 +128,11 @@ html.glass .countBadge { background: var(--accent-fill); }
 
 /* stats row: numbers in the theme's number font */
 html.glass .stat { border-radius: 999px; background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .08); padding: 6px 13px; }
-html.glass .stat b, html.glass .pill, html.glass .kpi b, html.glass .hStat b, html.glass .trophyNums b,
+html.glass .stat b, html.glass .meta b, html.glass .kpi b, html.glass .hStat b, html.glass .trophyNums b,
 html.glass .progressText b, html.glass .setProg span, html.glass .barVal {
   font-family: var(--num); font-weight: 800; letter-spacing: -.02em;
 }
-html.glass .stat.syncAgo b, html.glass .pill .k, html.glass .pill small { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 600; }
-html.glass .pill .k { letter-spacing: .12em; }
+html.glass .stat.syncAgo b, html.glass .meta small { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 600; }
 
 /* bars run from one colour to the other */
 html.glass .progress { background: rgba(255, 255, 255, .09); }
@@ -162,7 +159,6 @@ html.glass .card:hover .progress i { background: linear-gradient(90deg, rgb(var(
 html.glass .card:hover .progress.full i { background: linear-gradient(90deg, rgb(var(--gold)), #ffe9a3); }
 html.glass .card.done { border-color: rgba(var(--gold), .45); }
 html.glass .cover { border-bottom-color: rgba(255, 255, 255, .06); }
-html.glass .pill { background: rgba(255, 255, 255, .045); border-color: rgba(255, 255, 255, .07); border-radius: 12px; }
 html.glass .badge { background: rgba(8, 9, 14, .72); border-color: rgba(255, 255, 255, .16); }
 html.glass .cardBtn { border-radius: 999px; }
 

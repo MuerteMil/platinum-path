@@ -31,6 +31,7 @@
     if (g.syncError) badges.push(`<span class="badge err" title="${escapeHtml(t('card.syncError'))}">!</span>`);
 
     const genres = [g.genrePrimary, g.genreSecondary].filter(Boolean).join(' · ');
+    const cols = L.collectionsOf(g);
     const progressText = hasAch
       ? `<b>${Number(g.achUnlocked) || 0}</b>/${Number(g.achTotal) || 0} · ${L.pctInt(g.achUnlocked, g.achTotal)}%${!done && left ? ` · ${escapeHtml(t('card.left', { n: left }))}` : ''}`
       : (g.noStats ? escapeHtml(t('card.noAch')) : '—');
@@ -51,15 +52,14 @@
           <div class="title" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
           <div class="progress ${done ? 'full' : ''}" role="progressbar" aria-valuenow="${L.pctInt(g.achUnlocked, g.achTotal)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${hasAch ? p.toFixed(1) : 0}%"></i></div>
           <div class="progressText muted">${progressText}</div>
-          <div class="meta">
-            <div class="pill"><span class="k">${escapeHtml(t('card.hours'))}</span><b>${fmtNum(L.effectiveHours(g), 1)}</b></div>
-            <div class="pill" title="${escapeHtml(diff.title)}"><span class="k">${escapeHtml(t('card.difficulty'))}</span><b>${diff.html}</b></div>
-            ${L.hasValue(g.rating) ? `<div class="pill"><span class="k">${escapeHtml(t('card.rating'))}</span><b>${Number(g.rating)}</b></div>` : ''}
+          <div class="meta muted">
+            <span title="${escapeHtml(t('card.hours'))}"><b>${fmtNum(L.effectiveHours(g), 1)}</b> h</span>
+            <span title="${escapeHtml(diff.title)}">${escapeHtml(t('card.difficulty'))} <b>${diff.html}</b></span>
+            ${L.hasValue(g.rating) ? `<span>${escapeHtml(t('card.rating'))} <b>${Number(g.rating)}</b></span>` : ''}
           </div>
           ${done ? doneLine(g) : nextLine(g, done)}
           ${hltbLine(g)}
-          ${genres ? `<div class="genres muted">${escapeHtml(genres)}</div>` : ''}
-          ${L.collectionsOf(g).length ? `<div class="chipsInline">${L.collectionsOf(g).map(c => `<span class="miniChip">${escapeHtml(c)}</span>`).join('')}</div>` : ''}
+          ${genres || cols.length ? `<div class="cardFoot">${genres ? `<span class="genres muted">${escapeHtml(genres)}</span>` : ''}${cols.map(c => `<span class="miniChip">${escapeHtml(c)}</span>`).join('')}</div>` : ''}
           ${g.notes ? `<div class="notes muted">${escapeHtml(g.notes)}</div>` : ''}
         </div>
       </article>`;
@@ -85,7 +85,7 @@
     const n = g.nextAch;
     if (done || !n || !(Number(g.achTotal) > 0)) return '';
     const name = n.hidden ? t('card.nextSpoiler') : n.name;
-    return `<div class="nextLine ${n.missable ? 'miss' : ''}" title="${escapeHtml(t(n.missable ? 'ach.nextMissable' : 'card.nextTitle'))}">${PP.icon(n.missable ? 'alert' : 'target')}<span>${escapeHtml(t('card.next'))}</span><b>${escapeHtml(name)}</b>${n.pct != null ? `<span>· ${fmtNum(n.pct, 1)}%</span>` : ''}</div>`;
+    return `<div class="nextLine ${n.missable ? 'miss' : ''}" title="${escapeHtml(t(n.missable ? 'ach.nextMissable' : 'card.nextTitle'))}">${PP.icon(n.missable ? 'alert' : 'target')}<span class="vh">${escapeHtml(t('card.next'))}</span><b>${escapeHtml(name)}</b>${n.pct != null ? `<span>· ${fmtNum(n.pct, 1)}%</span>` : ''}</div>`;
   }
 
   function renderStatsBar(list) {
@@ -204,6 +204,7 @@
     document.querySelectorAll('#sidebar .navItem').forEach(b => { const s = b.querySelector('span'); if (s) b.title = s.textContent; });
     const lib = st.view === 'library';
     $('libraryControls').hidden = !lib;
+    $('addGamesBtn').classList.toggle('primary', lib); // elsewhere the view has its own main action
     $('statsBar').hidden = !lib;
     $('libraryView').hidden = !lib;
     $('planView').hidden = st.view !== 'plan';
