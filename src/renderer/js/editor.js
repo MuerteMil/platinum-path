@@ -10,12 +10,10 @@
   let sets = [];            // Steam achievement sets with progress (empty when the game has none)
   let collections = [];     // being edited in "My data"
   let openSeq = 0;
+  let fresh = false;        // Steam brought new data that is not on screen yet
+  let edits = 0;            // notes, tags… changed in this sheet (see showFresh)
   let revealed = new Set(); // hidden achievements whose description was asked for (this visit only)
   let saved = null;         // "My data" saves itself; the values it had when loaded or saved last
-  const noEdits = Promise.resolve();
-  let edits = noEdits;      // the last change to an achievement sent to the main process
-  let redrawing = false;
-  const PANELS = { tags: '.achTagPicker', links: '.achLinks', note: '.achNoteEdit' };
   let saveTimer = null;
   let saveChain = Promise.resolve();
 
@@ -45,12 +43,12 @@
   }
 
   // ---------- hero ----------
-  function ring(p, done) {
+  function ring(p, label, done) {
     const r = 26, c = 2 * Math.PI * r;
     return `<svg class="ring ${done ? 'done' : ''}" viewBox="0 0 64 64" aria-hidden="true">
       <circle cx="32" cy="32" r="${r}" class="ringBg"/>
       <circle cx="32" cy="32" r="${r}" class="ringFg" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - p / 100)).toFixed(1)}"/>
-      <text x="32" y="37" text-anchor="middle">${Math.floor(p)}%</text></svg>`;
+      <text x="32" y="37" text-anchor="middle">${label}%</text></svg>`;
   }
 
   function renderHero(g) {
@@ -77,7 +75,7 @@
     const h = L.hltbHours(g);
     const left = L.hltbLeft(g);
     const stats = [];
-    stats.push(`<div class="hStat ringStat">${ring(has ? p : 0, done)}<div><span>${escapeHtml(t('hero.progress'))}</span><b>${has ? `${Number(g.achUnlocked) || 0}/${Number(g.achTotal)}` : escapeHtml(g.noStats ? t('card.noAch') : '—')}</b></div></div>`);
+    stats.push(`<div class="hStat ringStat">${ring(has ? p : 0, L.pctInt(g.achUnlocked, g.achTotal), done)}<div><span>${escapeHtml(t('hero.progress'))}</span><b>${has ? `${Number(g.achUnlocked) || 0}/${Number(g.achTotal)}` : escapeHtml(g.noStats ? t('card.noAch') : '—')}</b></div></div>`);
     stats.push(`<div class="hStat"><span>${escapeHtml(t('hero.hours'))}</span><b>${fmtNum(L.effectiveHours(g), 1)}</b></div>`);
     stats.push(`<div class="hStat"><span>${escapeHtml(t('hero.difficulty'))}</span><b>${d.value == null ? '—' : `${d.estimated ? '~' : ''}${d.value}/10`}</b>${d.estimated ? `<small>${escapeHtml(t('hero.estimated'))}</small>` : ''}</div>`);
     if (PP.state.settings.hltbEnabled !== false || g.hltbManual) {
@@ -283,87 +281,92 @@
     if (game) { game.hltb = res.hltb; renderHero(game); fillHints(game); }
   }
 
-  /** What is stored is shown at once; then Steam is asked, if it has been a while (or on request). */
+  /**
+   * What is saved is shown at once; Steam is asked afterwards, only if it has been a while
+   * (or with the Refresh button), and the list is updated when it answers.
+   */
   async function loadAchievements(refresh, seq = openSeq) {
-    const appid = current;
-    const show = (res) => {
-      achievements = (res && res.achievements) || [];
-      sets = (res && Array.isArray(res.sets)) ? res.sets : [];
-      if (res && res.game) { applyGame(res.game); refreshSheet(); }
-    };
-    let more = refresh;
+    const id = current;
+    fresh = false;
+    setSyncState('');
+    let stale = refresh;
     if (!refresh) {
-      $('achRefreshBtn').disabled = false; // the refresh of the previous sheet may still be on its way
-      const res = await window.api.achievements(appid, { local: true }).catch(() => null);
+      const res = await window.api.achievements(id, { local: true }).catch(() => null);
       if (seq !== openSeq) return; // another game was opened meanwhile
-      more = !!(res && res.stale);
-      show(res);
-      if (achievements.length || !more) renderAchievements(); // nothing stored yet: "Loading…" stays
-      if (!more) return;
+      stale = !!(res && res.stale);
+      takeAchievements(res);
+      if (achievements.length || !stale) renderAchievements(); // nothing saved yet: "Loading…" stays
     }
-    $('achRefreshBtn').disabled = true;
-    try {
-      let res = await window.api.achievements(appid, { refresh });
-      // A note or a tag was changed while Steam answered: read again once it is stored.
-      for (let last = null; last !== edits;) {
-        last = edits;
-        await last;
-        if (seq === openSeq && last !== noEdits) res = await window.api.achievements(appid, { local: true });
-      }
-      if (seq !== openSeq) return;
-      show(res);
-    } catch { /* what was on screen stays */ } finally {
-      if (seq === openSeq) $('achRefreshBtn').disabled = false;
-    }
-    if (seq === openSeq) keepingPanels(renderAchievements);
+    if (!stale) return;
+    setSyncState('busy');
+    const res = await window.api.achievements(id, { refresh: true }).catch(() => null);
+    if (seq !== openSeq) return;
+    setSyncState(!res || !res.ok || res.failed ? 'err' : '');
+    fresh = true;
+    await showFresh(seq);
   }
 
-  /** Draws the list again without closing what the player has open in it (a half-written note…). */
-  function keepingPanels(draw) {
-    const modal = $('editModal'), body = modal.querySelector('.sheetBody');
-    const top = body.scrollTop;
-    const act = document.activeElement;
-    const rowOf = (el) => (el && el.closest ? el.closest('.achRow') : null);
-    // The next target is also in the list below: remember which of the two rows it was.
-    const where = (row) => ({ api: row.dataset.api, box: row.closest('#nextTarget') ? 'nextTarget' : 'achievementsList' });
-    const open = [];
-    modal.querySelectorAll('.achRow').forEach(row => {
-      for (const [kind, sel] of Object.entries(PANELS)) {
-        const box = row.querySelector(sel);
-        if (box && !box.hidden) open.push({ ...where(row), kind, values: [...box.querySelectorAll('input, textarea')].map(x => x.value), form: !!box.querySelector('.newTagForm:not([hidden])') });
-      }
-    });
-    const focus = rowOf(act) ? { ...where(rowOf(act)), i: focusables(rowOf(act)).indexOf(act), sel: 'selectionStart' in act ? [act.selectionStart, act.selectionEnd] : null } : null;
-    redrawing = true; // the note being written is not finished: do not save it because its box goes away
-    try { draw(); } finally { redrawing = false; }
-    const find = ({ api, box }) => {
-      const sel = `.achRow[data-api="${CSS.escape(api)}"]`;
-      return $(box).querySelector(sel) || modal.querySelector(sel);
-    };
-    for (const o of open) {
-      const row = find(o);
-      const box = row && ensurePanel(row, o.kind);
-      if (!box) continue;
-      box.hidden = false;
-      const btn = row.querySelector(`[data-ach-act="${o.kind}"]`);
-      if (btn) btn.setAttribute('aria-expanded', 'true');
-      box.querySelectorAll('input, textarea').forEach((x, i) => { if (o.values[i] != null) x.value = o.values[i]; });
-      const form = box.querySelector('.newTagForm');
-      if (form) form.hidden = !o.form;
-    }
-    const row = focus && find(focus);
-    const el = row && focusables(row)[focus.i];
-    if (el) { el.focus({ preventScroll: true }); if (focus.sel && focus.sel[0] != null) el.setSelectionRange(...focus.sel); }
-    body.scrollTop = top;
+  function takeAchievements(res) {
+    achievements = (res && res.achievements) || [];
+    sets = (res && Array.isArray(res.sets)) ? res.sets : [];
+    if (res && res.game) applyGame(res.game);
   }
-  const focusables = (row) => [...row.querySelectorAll('button, input, textarea')];
+
+  /** Notes, tags or links open in a row: the list is not redrawn under the player's hands. */
+  const panelOpen = () => !!$('editModal').querySelector('.achTagPicker:not([hidden]), .achNoteEdit:not([hidden]), .achLinks:not([hidden])');
+
+  /** Shows what Steam brought, now or as soon as the open panel is closed. */
+  async function showFresh(seq = openSeq) {
+    if (!fresh || panelOpen()) return;
+    const before = edits;
+    const res = await window.api.achievements(current, { local: true }).catch(() => null);
+    if (seq !== openSeq || !fresh || panelOpen()) return;
+    if (before !== edits) return showFresh(seq); // something was marked meanwhile: read it again
+    fresh = false;
+    if (!res || !res.ok) { if (!achievements.length) renderAchievements(); return; }
+    const same = achievements.length && JSON.stringify([achievements, sets]) === JSON.stringify([res.achievements, res.sets]);
+    takeAchievements(res);
+    if (!same) keepingPlace(renderAchievements);
+  }
+
+  /** Redraws the list without moving what the player is looking at, nor the keyboard focus. */
+  function keepingPlace(draw) {
+    const body = $('editModal').querySelector('.sheetBody');
+    const top = body.getBoundingClientRect().top;
+    const key = (r) => `${r.dataset.api}|${r.classList.contains('unlocked')}`; // one just unlocked goes elsewhere
+    const rows = () => [...$('achievementsList').querySelectorAll('.achRow')];
+    const seen = body.scrollTop > 0 ? rows().filter(r => r.getBoundingClientRect().bottom > top).slice(0, 12).map(r => [key(r), r.getBoundingClientRect().top]) : [];
+    const el = document.activeElement;
+    const row = el && el.closest && el.closest('.achRow');
+    const focus = row && [row.dataset.api, el.dataset.achAct];
+    draw();
+    const now = new Map(rows().map(r => [key(r), r]));
+    const anchor = seen.find(([k]) => now.has(k));
+    if (anchor) body.scrollTop += now.get(anchor[0]).getBoundingClientRect().top - anchor[1];
+    if (focus && focus[1]) {
+      const b = $('editModal').querySelector(`.achRow[data-api="${CSS.escape(focus[0])}"] [data-ach-act="${focus[1]}"]`);
+      if (b) b.focus({ preventScroll: true });
+    }
+  }
+
+  /** '' | 'busy' (asking Steam) | 'err' (it did not answer: what is shown is what was saved). */
+  function setSyncState(state) {
+    const box = $('achSync');
+    const g = PP.gameById(current) || {};
+    const text = state === 'busy' ? t('ach.refreshing')
+      : state === 'err' ? (achievements.length && g.achSyncedAt ? t('ach.refreshFailedSaved', { ago: timeAgo(g.achSyncedAt) }) : t('ach.refreshFailed')) : '';
+    box.className = `achSync muted ${state}`;
+    box.innerHTML = text ? `${PP.icon(state === 'err' ? 'alert' : 'sync')} ${escapeHtml(text)}` : '';
+    box.title = state === 'err' ? text : '';
+    $('achRefreshBtn').disabled = state === 'busy';
+  }
 
   /** New totals from the main process (after a refresh or a "does not count" change). */
   function applyGame(game) {
     const keepHltb = (PP.gameById(current) || {}).hltb;
     replaceInLibrary({ ...game, hltb: game.hltb || keepHltb });
     renderHero(PP.gameById(current));
-    fillHints(PP.gameById(current));
+    refreshSheet();
   }
 
   // ---------- achievement sets ----------
@@ -401,7 +404,7 @@
 
   function setHeadHTML(s, shown) {
     const done = s.total > 0 && s.unlocked >= s.total;
-    const p = s.total ? Math.floor((s.unlocked / s.total) * 100) : 0;
+    const p = L.pctInt(s.unlocked, s.total);
     const kind = s.dlcAppId ? 'dlc' : 'base';
     const owned = s.dlcAppId ? `<label class="check setOwned"><input type="checkbox" data-dlc-owned="${s.dlcAppId}" ${s.owned ? 'checked' : ''}/> <span>${escapeHtml(t('sets.owned'))}</span></label>` : '';
     const state = !s.owned ? `<span class="setOff">${escapeHtml(t('sets.off'))}</span>`
@@ -431,6 +434,7 @@
   }
 
   function renderAchievements() {
+    if (fresh) setTimeout(showFresh); // redrawing closed the open panels: what was waiting can be shown
     const list = $('achievementsList');
     const g = PP.gameById(current) || {};
     const live = achievements.filter(a => !notCounted(a)); // what counts for 100%, as Steam counts it
@@ -579,7 +583,7 @@
   }
   /** Fills a row's picker or note editor the first time it is opened. */
   function ensurePanel(row, kind) {
-    const box = row.querySelector(PANELS[kind]);
+    const box = row.querySelector({ tags: '.achTagPicker', links: '.achLinks', note: '.achNoteEdit' }[kind]);
     if (!box) return null;
     if (!box.dataset.ready) {
       const a = achievements.find(x => x.achievementApiName === row.dataset.api);
@@ -593,11 +597,10 @@
   async function updateAch(apiName, patch) {
     const a = achievements.find(x => x.achievementApiName === apiName);
     if (!a) return;
+    edits++;
     Object.assign(a, patch);
     if (patch.tags) a.missable = patch.tags.includes('missable');
-    const call = window.api.updateAchievement(current, apiName, patch);
-    edits = call.catch(() => {});
-    const res = await call;
+    const res = await window.api.updateAchievement(current, apiName, patch);
     if (res && res.game) { applyGame(res.game); PP.render(); }
     if (res && Array.isArray(res.sets)) sets = res.sets;
     return res;
@@ -683,6 +686,7 @@
       const box = e.target.closest('[data-dlc-owned]');
       if (!box) return;
       box.disabled = true;
+      edits++;
       const res = await window.api.setDlcOwned(current, Number(box.dataset.dlcOwned), box.checked);
       if (res && res.ok) {
         if (Array.isArray(res.sets)) sets = res.sets;
@@ -771,8 +775,9 @@
       if (!box) return;
       box.hidden = !box.hidden;
       btn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
-      if (!box.hidden && btn.dataset.achAct === 'note') box.querySelector('textarea').focus();
-      if (!box.hidden && btn.dataset.achAct === 'tags') { const first = box.querySelector('[data-tag]'); if (first) first.focus(); }
+      if (box.hidden) { showFresh(); return; }
+      if (btn.dataset.achAct === 'note') box.querySelector('textarea').focus();
+      if (btn.dataset.achAct === 'tags') { const first = box.querySelector('[data-tag]'); if (first) first.focus(); }
     });
     panel.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
@@ -793,7 +798,7 @@
     });
     panel.addEventListener('focusout', async (e) => {
       const ta = e.target.closest && e.target.closest('textarea[data-ach-note]');
-      if (!ta || redrawing) return;
+      if (!ta) return;
       const api = ta.closest('.achRow').dataset.api;
       const a = achievements.find(x => x.achievementApiName === api);
       const val = ta.value.trim();

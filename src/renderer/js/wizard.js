@@ -30,6 +30,7 @@
     $('wizardBack').hidden = step === 0;
     $('wizardNext').textContent = step === 2 ? t('wizard.finish') : t('wizard.next');
     $('wizardNext').disabled = busy || (step === 2 && !checkOk);
+    highlightNext();
     if (STEPS[step] === 'key') {
       $('wizardKeySaved').hidden = !s.hasApiKey;
       $('wizardKey').placeholder = s.hasApiKey ? '••••••••••••••••••••••••••••••••' : '';
@@ -37,6 +38,13 @@
     if (STEPS[step] === 'profile') {
       if (!$('wizardProfile').value && s.steamId) $('wizardProfile').value = s.steamId;
     }
+  }
+
+  /** Without a key, what comes next is getting one: that button stands out instead of "Next". */
+  function highlightNext() {
+    const needsKey = STEPS[step] === 'key' && !$('wizardKey').value.trim() && !(PP.state.settings || {}).hasApiKey;
+    $('wizardOpenKey').classList.toggle('primary', needsKey);
+    $('wizardNext').classList.toggle('primary', !needsKey);
   }
 
   async function saveKey() {
@@ -145,6 +153,7 @@
     $('wizardBack').addEventListener('click', () => {
       if (step > 0) { step--; showError(''); render(); }
     });
+    $('wizardKey').addEventListener('input', highlightNext);
     $('wizardSkip').addEventListener('click', () => { $('wizardModal').close(); PP.openSettings(); });
     ['wizardKey', 'wizardProfile'].forEach(id => $(id).addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); next(); }

@@ -7,13 +7,18 @@
 const fs = require('fs');
 const path = require('path');
 
-/** Reads a file; if something else has it locked, tries again for about a second. */
-function readWithRetry(file, tries = 8, waitMs = 150) {
-  for (let i = 1; ; i++) {
-    try { return fs.readFileSync(file, 'utf-8'); } catch (err) {
-      if (err.code === 'ENOENT' || i >= tries) throw err;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs);
-    }
+const READ_TRIES = 6;
+const READ_WAIT_MS = 300;
+/** Blocks for a moment. Only used at start, before there is a window, while a file is locked. */
+function wait(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+
+/** The file is there but cannot be read (locked, no permission). Going on would overwrite it. */
+class StoreUnreadableError extends Error {
+  constructor(file, cause) {
+    super(`Could not read ${file}: ${cause && cause.message}`);
+    this.kind = 'store_unreadable';
+    this.file = file;
+    this.cause = cause;
   }
 }
 
@@ -23,33 +28,28 @@ class JsonStore {
     this.defaults = defaults;
     this.delay = delay;
     this.timer = null;
-    this.damaged = false; // the file could not be parsed (a copy was kept): the caller can offer a backup
+    this.damaged = null; // text of a file that could not be parsed, until it is replaced
     this.data = this._load();
   }
 
   _load() {
     let raw = null;
-    try {
-      raw = readWithRetry(this.file);
-    } catch (err) {
-      if (err.code === 'ENOENT') return structuredClone(this.defaults); // first run
-      // The file is there but cannot be read now (antivirus, sync tool, permissions). Starting
-      // with an empty library would overwrite it on the next save, so do not start at all.
-      const e = new Error(`Cannot read ${this.file}: ${err.message}`);
-      e.kind = 'store_unreadable';
-      e.file = this.file;
-      throw e;
+    for (let i = 1; raw === null; i++) {
+      try {
+        raw = fs.readFileSync(this.file, 'utf-8');
+      } catch (err) {
+        if (err.code === 'ENOENT') return structuredClone(this.defaults); // first run
+        if (i >= READ_TRIES) throw new StoreUnreadableError(this.file, err);
+        wait(READ_WAIT_MS); // e.g. an antivirus or a sync tool has it open
+      }
     }
     try {
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
       return { ...structuredClone(this.defaults), ...parsed };
     } catch (err) {
-      // Never lose a damaged file silently: keep a copy next to it.
-      const bad = `${this.file}.corrupt-${Date.now()}`;
-      try { fs.copyFileSync(this.file, bad); } catch {}
-      this.damaged = true;
-      console.error('[store] could not parse %s (%s). Copy saved at %s', this.file, err.message, bad);
+      this.damaged = raw;
+      console.error('[store] could not parse %s (%s)', this.file, err.message);
       return structuredClone(this.defaults);
     }
   }
@@ -78,6 +78,11 @@ class JsonStore {
     const tmp = `${this.file}.tmp`;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      if (this.damaged !== null) {
+        // Never lose a damaged file: it is replaced only once there is a copy next to it.
+        fs.copyFileSync(this.file, `${this.file}.corrupt-${Date.now()}`);
+        this.damaged = null;
+      }
       fs.writeFileSync(tmp, JSON.stringify(this.data, null, '\t'), 'utf-8');
       fs.renameSync(tmp, this.file);
     } catch (err) {
@@ -86,4 +91,4 @@ class JsonStore {
   }
 }
 
-module.exports = { JsonStore };
+module.exports = { JsonStore, StoreUnreadableError };

@@ -15,23 +15,32 @@
     const onlyStats = $('ownedOnlyStats').checked;
     const hideAdded = $('ownedHideAdded').checked;
     const showIgnored = $('ownedShowIgnored').checked;
+    const byName = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+    const byHours = (a, b) => (b.playtimeMinutes - a.playtimeMinutes) || byName(a, b);
     return owned
       .filter(g => showIgnored || !g.ignored)
       .filter(g => !term || PP.logic.norm(g.name).includes(term))
       .filter(g => !onlyStats || g.hasStats)
       .filter(g => !hideAdded || !g.inLibrary)
-      .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+      .sort($('ownedSort').value === 'name' ? byName : byHours);
+  }
+
+  /** Why there is nothing to choose from. */
+  function emptyText() {
+    if (!owned.length) return t('wizard.zeroGames');
+    const left = owned.some(g => !g.inLibrary && !g.ignored && (g.hasStats || !$('ownedOnlyStats').checked));
+    return left || $('ownedSearch').value.trim() ? t('add.noMatch') : t('add.allAdded');
   }
 
   function renderOwned() {
     const list = visibleOwned();
     const box = $('ownedList');
-    box.innerHTML = list.map(g => {
+    box.innerHTML = !list.length ? `<div class="muted pad">${escapeHtml(emptyText())}</div>` : list.map(g => {
       const checked = selected.has(g.appid);
       return `
         <label class="ownedCard ${g.inLibrary ? 'inLib' : ''} ${g.ignored ? 'ignored' : ''} ${checked ? 'checked' : ''}" data-appid="${g.appid}">
           <div class="ownedCover">${PP.coverImg({ appid: g.appid, name: g.name, coverUrl: g.coverUrl })}
-            ${!g.inLibrary ? `<button type="button" class="ignoreBtn" data-ignore="${g.appid}" title="${escapeHtml(g.ignored ? t('add.unignore') : t('add.ignore'))}">${g.ignored ? '↺' : '🚫'}</button>` : ''}
+            ${!g.inLibrary ? `<button type="button" class="ignoreBtn" data-ignore="${g.appid}" title="${escapeHtml(g.ignored ? t('add.unignore') : t('add.ignore'))}" aria-label="${escapeHtml(`${g.name}: ${g.ignored ? t('add.unignore') : t('add.ignore')}`)}">${PP.icon(g.ignored ? 'eye' : 'ban')}</button>` : ''}
           </div>
           <div class="ownedMeta">
             <span class="ownedName">${escapeHtml(g.name)}</span>
@@ -102,10 +111,12 @@
   }
 
   async function addAppids(appids, hint) {
+    const first = !PP.state.library.length;
     const res = await window.api.addGames(appids, hint);
     if (!res || !res.ok) { PP.toast(PP.errorText(res && res.error), 'error'); return null; }
     await PP.refreshLibrary();
-    PP.render();
+    // The first games: show at once what the app is for.
+    if (first) PP.setView('plan'); else PP.render();
     return res;
   }
 
@@ -153,6 +164,7 @@
     $('addGamesBtn').addEventListener('click', open);
     $('reloadOwnedBtn').addEventListener('click', () => loadOwned());
     $('ownedSearch').addEventListener('input', PP.debounce(renderOwned, 120));
+    $('ownedSort').addEventListener('change', renderOwned);
     $('ownedOnlyStats').addEventListener('change', renderOwned);
     $('ownedHideAdded').addEventListener('change', renderOwned);
     $('ownedShowIgnored').addEventListener('change', renderOwned);

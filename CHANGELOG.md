@@ -1,20 +1,36 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
+
+Your data is safer, opening a game no longer waits for Steam, and a lot more fits on screen.
+
+### New
+- **Notice when a finished game gets new achievements**, inside the app: how many arrived, a button to see them, and it stays until you close it or get the 100% back. If they come from a DLC you do not have, "I do not own this DLC" gives you the 100% back at once.
+- **Easier first steps**: the game picker starts with your most played games and says why it is empty when it is. Adding your first games opens *Next platinum*.
+
+### Changed
+- **The game sheet opens at once** with what is saved, and asks Steam afterwards. The list updates by itself without losing your place, and waits if you are writing a note or picking tags. If Steam does not answer, it says so and how old the data is.
+- **Much more on screen**: 8 full game cards instead of 3 in a 1280×800 window, and 8 achievements instead of 4 in the game sheet. The header is lower and its buttons stay on one row in the smallest window.
+- **The solid colour is kept for the main action** of each view. The open section, tabs and toggles use a soft tone.
+- Percentages are the same everywhere and rounded down: 100% always means 100%.
 
 ### Fixed
-- **Your notes and changes are kept while Steam answers.** Notes, tags, "does not count" and "I don't have this DLC" set during a refresh could be lost; so could a backup imported or a game removed at that moment.
-- **The game sheet saves only what you change.** It used to send everything, undoing genres or a status that had arrived with the sheet open.
-- **A library file that is busy or damaged no longer means an empty library.** The app waits and offers to try again; if the file is damaged, it offers to restore a backup.
-- An empty answer from Steam no longer leaves a game at 0/0.
-- One private game no longer stops the sync of the rest, and a sync that failed no longer counts as the last one.
-- Games added (or a language chosen) during a sync are done right after it.
-- The sheet shows the stored achievements at once, without waiting for Steam.
+- **A data file that cannot be read is never replaced by an empty one.** If it is damaged, the app offers to restore the latest backup.
+- Notes, tags, exclusions and DLC changed during a sync are kept.
+- One private game no longer stops the whole sync, and games added during a sync are synced right after it.
+- Achievements removed by Steam no longer come back later as "new", with repeated celebrations.
+- An empty answer from Steam no longer resets a game to 0/0.
+- "My data" saves only what you change. It used to send everything, undoing genres or a status that had arrived with the sheet open.
+- A sync that failed no longer counts as the last one, and it says how many games could not be updated.
 - "Start minimized" works when the window was closed maximized.
 - The showcase can be exported with hundreds of platinums.
 - HowLongToBeat: lookups that failed are tried again when you ask, or after an hour.
-- "Add games" reloads the list when the profile changes or after 10 minutes.
+- "Add games" reloads the list when the profile changes, or after 10 minutes.
 - The portable ZIP is no longer taken for the installed version when there is an update.
+- Glass look: the tags chosen for an achievement stand out again. Classic look: "Play" in the game sheet has its colour back.
+
+### Security
+- Electron 44.13.3.
 
 ## 2.1.0
 

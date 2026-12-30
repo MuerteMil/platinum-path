@@ -31,12 +31,15 @@ function mergeAchievements({ appid, prevList, schema, player, globalPct, nowIso,
   const list = {};
   const changes = [];
   const playerMap = new Map((player || []).map(a => [a.apiname, a]));
-  const schemaList = Array.isArray(schema) ? schema : null;
+  // An empty schema for a game that has achievements is a failed answer, not "all were removed".
+  const schemaList = Array.isArray(schema) && (schema.length || !Object.keys(prevList || {}).length) ? schema : null;
+  const wasRemoved = (apiName) => !!(prevList || {})[apiName] && prevList[apiName].existsInCurrentSteamData === false;
 
   // Base set of names: schema when available, otherwise what we had + what the player API reports.
+  // Only a new schema can bring back an achievement Steam removed (it is kept as it was, below).
   const names = schemaList
     ? schemaList.map(s => s.apiName)
-    : Array.from(new Set([...Object.keys(prevList || {}), ...playerMap.keys()]));
+    : Array.from(new Set([...Object.keys(prevList || {}), ...playerMap.keys()])).filter(n => !wasRemoved(n));
   const schemaMap = new Map((schemaList || []).map(s => [s.apiName, s]));
 
   for (const apiName of names) {
@@ -93,13 +96,11 @@ function mergeAchievements({ appid, prevList, schema, player, globalPct, nowIso,
     }
   }
 
-  // Achievements Steam removed: keep them locally, flagged.
-  if (schemaList) {
-    for (const [apiName, old] of Object.entries(prevList || {})) {
-      if (list[apiName] || !old || typeof old !== 'object') continue;
-      list[apiName] = { ...old, lastSyncedAt: nowIso, existsInCurrentSteamData: false, preservedLocalOnly: true };
-      if (old.existsInCurrentSteamData !== false) changes.push(change(appid, apiName, 'removed', true, false, nowIso));
-    }
+  // Achievements Steam removed (now or in an earlier sync): keep them locally, flagged.
+  for (const [apiName, old] of Object.entries(prevList || {})) {
+    if (list[apiName] || !old || typeof old !== 'object') continue;
+    list[apiName] = { ...old, lastSyncedAt: nowIso, existsInCurrentSteamData: false, preservedLocalOnly: true };
+    if (old.existsInCurrentSteamData !== false) changes.push(change(appid, apiName, 'removed', true, false, nowIso));
   }
   return { list, changes };
 }

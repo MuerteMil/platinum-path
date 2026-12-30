@@ -7,6 +7,8 @@
   --on-accent: #fff;           /* text on the action colour: white or near-black, always ≥ 4.5:1 (js/color.js) */
   --link: #9cc8ff;             /* links are links, not errors: no more red "Get one here" */
   --heat-rgb: var(--gold);     /* activity heatmap: its own scale, readable whatever the accent */
+  --soft: rgba(var(--accent-rgb), .22);        /* what is open or selected; the solid colour is only for the main action */
+  --soft-line: rgba(var(--accent-rgb), .55);
   --tap: 34px;                 /* minimum size of small icon buttons (44px with touch) */
 }
 
@@ -29,7 +31,6 @@ html.glass { --faint: rgba(238, 241, 248, .64); }   /* was .44 (≈3.9:1); now �
 /* ---------- action colour: text on it always readable ---------- */
 .btn.primary, html.glass .btn.primary { color: var(--on-accent); text-shadow: none; }
 .countBadge, html.glass .countBadge { color: var(--on-accent); }
-html.glass .navItem.on { color: var(--on-accent); text-shadow: none; }
 .navItem.on { color: #fff; }
 html:not(.glass) .navItem.on .navCount { color: inherit; }
 
@@ -46,10 +47,20 @@ html.glass .navCount { font-family: var(--num); font-weight: 800; letter-spacing
 
 /* ---------- header: one row less ---------- */
 .subRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.subRow .nowPlaying { flex: 0 1 auto; padding: 5px 6px 5px 12px; }
-.subRow .stats { flex: 1 1 auto; }
+.subRow .nowPlaying { flex: 0 1 auto; padding: 2px 3px 2px 12px; }
+.subRow .nowPlaying .btn.small { padding-top: 4px; padding-bottom: 4px; }
+.subRow .stats { flex: 0 1 auto; gap: 4px 14px; }
 .subRow:has(#nowPlaying[hidden]):has(#statsBar:empty) { display: none; }
-.stat { padding: 5px 10px; }
+.stat, html.glass .stat { padding: 3px 0; border: 0; background: none; border-radius: 0; }
+#appHeader .topbar { padding: 10px 20px 6px; }
+#appHeader .subbar { padding-bottom: 8px; gap: 6px; }
+#appHeader .topbar :is(.btn, select, input) { font-size: 14px; padding-top: 8px; padding-bottom: 8px; min-height: max(36px, var(--tap)); }
+.achControls :is(.btn, select, input) { font-size: 14px; padding-top: 7px; padding-bottom: 7px; }
+@media (max-width: 1100px) {
+  html.glass #viewTitle { font-size: 20px; }
+  #appHeader .searchBox { min-width: 120px; }
+  #sort { width: 130px; }
+}
 .searchBox { position: relative; flex: 1; min-width: 180px; max-width: 340px; display: flex; }
 .searchBox .ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; width: 16px; height: 16px; }
 .searchBox input { width: 100%; padding-left: 36px !important; }
@@ -63,13 +74,13 @@ html.glass .navCount { font-family: var(--num); font-weight: 800; letter-spacing
 .hubTab { border: 0; background: none; color: var(--muted); padding: 6px 14px; border-radius: 999px; cursor: pointer; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
 .hubTab .ico { width: 15px; height: 15px; }
 .hubTab:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
-.hubTab[aria-selected="true"] { background: var(--accent-fill, var(--accent)); color: var(--on-accent); }
-html:not(.glass) .hubTab[aria-selected="true"] { background: var(--accent); }
+.hubTab[aria-selected="true"], .planMoods .hubTab[aria-pressed="true"] { background: var(--soft); color: #fff; box-shadow: inset 0 0 0 1px var(--soft-line); }
+.viewToggle .btn.primary, .btn.tab.primary, [data-recap-scope].primary,
+html.glass .viewToggle .btn.primary, html.glass .btn.tab.primary, html.glass [data-recap-scope].primary {
+  background: var(--soft); border-color: var(--soft-line); color: #fff; box-shadow: none;
+}
 
 /* ---------- cards ---------- */
-.grid { grid-auto-rows: 1fr; }
-.meta { grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); }
-.pill .k { font-size: 11px; }
 .nextLine { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); min-width: 0; }
 .nextLine .ico { width: 14px; height: 14px; color: rgba(var(--accent-rgb), 1); flex: none; }
 .nextLine b { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -89,6 +100,11 @@ html:not(.glass) .hubTab[aria-selected="true"] { background: var(--accent); }
 .dangerZone { margin-top: 26px; display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(var(--bad), .35); background: rgba(var(--bad), .06); }
 .dangerZone b { font-size: 13.5px; }
 .dangerZone .muted { margin-top: 3px; }
+html.glass .tagToggle.on { background: var(--soft); border-color: var(--soft-line); } /* glass.css paints every tag the same */
+.achSync { margin-left: auto; align-self: center; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.achSync .ico { width: 13px; height: 13px; }
+.achSync.busy .ico { animation: ppSpin 1.1s linear infinite; }
+.achSync.err { color: #ffe2a8; }
 .achTools { gap: 6px; }
 .achTool { width: var(--tap); height: var(--tap); display: grid; place-items: center; color: var(--muted); }
 .achTool .ico { width: 16px; height: 16px; }
@@ -103,7 +119,7 @@ html:not(.glass) .hubTab[aria-selected="true"] { background: var(--accent); }
   :root { --tap: 44px; }
   .navItem { padding-top: 11px; padding-bottom: 11px; }
   .iconbtn { width: 44px; height: 44px; }
-  .btn.small { padding-top: 9px; padding-bottom: 9px; }
+  .btn.small, .subRow .nowPlaying .btn.small { padding-top: 9px; padding-bottom: 9px; }
   .cardActions { opacity: 1; transform: none; }
 }
 
@@ -126,11 +142,11 @@ html.solid #sidebar, html.solid #appHeader { backdrop-filter: none; }
 /* ---------- higher contrast when the system asks for it ---------- */
 @media (prefers-contrast: more) {
   :root, html.glass { --muted: #d0d5df; --faint: rgba(238, 241, 248, .82); --border: rgba(255, 255, 255, .32); --border-soft: rgba(255, 255, 255, .22); }
-  .card, .achRow, .stat, .pill { border-color: rgba(255, 255, 255, .3) !important; }
+  .card, .achRow, .stat { border-color: rgba(255, 255, 255, .3) !important; }
 }
 @media (forced-colors: active) {
   .ico { stroke: CanvasText; }
-  .btn.primary, .navItem.on, .hubTab[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .btn.primary, .navItem.on, .hubTab[aria-selected="true"] { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
 }
 
 /* ---------- statistics ---------- */
@@ -221,8 +237,8 @@ dialog.palette { width: min(640px, calc(100vw - 24px)); padding: 0; margin-top: 
   #sidebar .navItem i { width: auto; }
   .menu.up { left: 0; min-width: 260px; }
 }
-.navCount.zero, .navItem:not(.on) .navCount:is([data-zero]) { opacity: .45; }
-.stat.warnStale { border-color: rgba(var(--warn), .45); }
+.navCount.zero, .navItem:not(.on) .navCount:is([data-zero]) { opacity: .75; }
+.stat.warnStale, .stat.warnStale b { color: #ffe2a8; }
 
 /* header: one line at common widths; button texts give way to icons before anything wraps */
 #libraryControls { flex-wrap: nowrap; }
@@ -231,13 +247,9 @@ dialog.palette { width: min(640px, calc(100vw - 24px)); padding: 0; margin-top: 
 @media (max-width: 1520px) { #syncBtn #syncLabel { display: none; } #syncBtn { width: 40px; padding-left: 0; padding-right: 0; } }
 @media (max-width: 1260px) { #addGamesBtn span { display: none; } #addGamesBtn { width: 40px; padding-left: 0; padding-right: 0; } }
 @media (max-width: 1100px) { #filterBtn span[data-i18n] { display: none; } }
-.pill .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html.glass .pill .k { letter-spacing: .06em; }
 .setLayout { grid-template-columns: 236px 1fr; }
 
 /* card pills: as wide as their content needs (three pills no longer cut "DIFFICULTY") */
-.meta { display: flex; gap: 8px; }
-.meta .pill { flex: 1 1 0; min-width: max-content; }
 
 /* ============================================================================
    2.1
@@ -264,7 +276,6 @@ html.glass .pill .k { letter-spacing: .06em; }
 .planLayout { max-width: 1400px; margin: 0 auto; padding-bottom: 40px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; align-items: start; }
 .planHead { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
 .planHead p { margin: 0; color: var(--muted); font-size: 13.5px; flex: 1 1 280px; }
-.planMoods .hubTab[aria-pressed="true"] { background: var(--accent-fill, var(--accent)); color: var(--on-accent); }
 .planHero, .planBox, .planRow { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
 .planHero { display: grid; grid-template-columns: minmax(240px, 46%) 1fr; overflow: hidden; border-color: rgba(var(--gold), .4); }
 .planCover { border: 0; padding: 0; background: rgba(255, 255, 255, .05); cursor: pointer; position: relative; min-height: 100%; }
@@ -346,6 +357,13 @@ dialog.celebrate::backdrop { background: rgba(4, 5, 9, .72); }
 .revealBtn:hover { text-decoration: underline; }
 .revealBtn .ico { width: 14px; height: 14px; }
 .achLinks { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+/* ---------- new achievements on finished games ---------- */
+.newAch { max-width: 1400px; margin: 0 auto 16px; padding: 10px 12px; border-radius: 16px; border: 1px solid rgba(var(--warn), .5); background: rgba(var(--warn), .1); display: grid; gap: 6px; justify-items: start; font-size: 13px; }
+.newAch[hidden] { display: none; }
+.newAchHead, .newAchRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; }
+.newAchHead b, .newAchText { flex: 1; min-width: 200px; }
+.newAchText b { margin-right: 4px; }
 
 /* ---------- records ---------- */
 .recItem img { width: 92px; }

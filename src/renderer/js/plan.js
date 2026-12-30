@@ -122,7 +122,9 @@
     const noHours = PP.state.settings.hltbEnabled === false ? 0 : items.filter(i => !i.hoursKnown && !(i.game.hltb && i.game.hltb.at && !i.game.hltb.error)).length;
 
     let main;
-    if (!withAch.length) {
+    if (!withAch.length && lib.some(g => !g.achSyncedAt && !g.syncError)) {
+      main = `<div class="empty"><p>${escapeHtml(t('plan.loading'))}</p></div>`;
+    } else if (!withAch.length) {
       main = `<div class="empty"><p>${escapeHtml(t('empty.noGames'))}</p><button class="btn primary" type="button" data-plan-add>${escapeHtml(t('add.button'))}</button></div>`;
     } else if (!items.length) {
       main = `<div class="empty"><p>${escapeHtml(t(lib.some(g => g.status === 'paused' && !L.isDone(g)) ? 'plan.emptyPaused' : 'plan.empty'))}</p></div>`;
@@ -143,7 +145,7 @@
       goalHTML(lib),
       milestoneHTML(lib),
       listBox(t('plan.lost'), t('plan.lostHint'), lost.slice(0, 5).map(g => smallRow(g, t('plan.left', { n: L.remaining(g) })))),
-      listBox(t('plan.stalled'), t('plan.stalledHint'), stalled.map(g => smallRow(g, `${Math.floor(L.pct(g.achUnlocked, g.achTotal))}% · ${t('plan.lastPlayed', { d: g.lastPlayedSec ? timeAgo(g.lastPlayedSec * 1000) : fmtDate(null) })}`)))
+      listBox(t('plan.stalled'), t('plan.stalledHint'), stalled.map(g => smallRow(g, `${L.pctInt(g.achUnlocked, g.achTotal)}% · ${t('plan.lastPlayed', { d: g.lastPlayedSec ? timeAgo(g.lastPlayedSec * 1000) : fmtDate(null) })}`)))
     ].join('');
     PP.setHTML($('planView'), `<div class="planLayout"><div class="planMain">${main}</div><aside class="planSide">${side}</aside></div>`);
   }

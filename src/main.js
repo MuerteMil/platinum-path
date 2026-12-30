@@ -250,70 +250,67 @@ function applyLinuxAutostart(enabled) {
   }
 }
 
-// ---------- opening the data ----------
+// ---------- problems with the data files at start ----------
 const DATA_TEXT = {
-  spanish: {
-    unreadable: 'No se puede leer tu biblioteca', unreadableDetail: 'Otro programa puede estar usando el archivo (antivirus, copia en la nube…). No se ha cambiado nada.',
-    retry: 'Reintentar', quit: 'Salir',
-    damaged: 'Un archivo de datos está dañado', damagedDetail: 'Se ha guardado una copia del archivo dañado en la carpeta de datos. Puedes restaurar una copia de seguridad de tu biblioteca.',
-    latest: 'Restaurar la del {d}', choose: 'Elegir otra copia…', without: 'Continuar sin restaurar', bad: 'Ese archivo no es una copia de seguridad válida.'
-  },
   english: {
-    unreadable: 'Your library cannot be read', unreadableDetail: 'Another program may be using the file (antivirus, cloud sync…). Nothing has been changed.',
-    retry: 'Try again', quit: 'Quit',
-    damaged: 'A data file is damaged', damagedDetail: 'A copy of the damaged file was kept in the data folder. You can restore a backup of your library.',
-    latest: 'Restore the one from {d}', choose: 'Choose another backup…', without: 'Continue without restoring', bad: 'That file is not a valid backup.'
+    unreadable: 'Platinum Path could not read your data',
+    unreadableDetail: (f) => `Another program (an antivirus or a sync tool, for example) may be using this file:\n${f}\n\nNothing has been changed. The app will close: wait a moment and open it again.`,
+    damaged: (lib, ach) => (lib && ach ? 'Your library and achievements files are damaged' : lib ? 'Your library file is damaged' : 'Your achievements file is damaged'),
+    found: (d, n) => `There is an automatic backup from ${d} (games: ${n}).`,
+    none: 'No automatic backup was found.',
+    key: 'You will have to enter your Steam API key again.',
+    kept: 'If you go on, the damaged file is kept in the data folder. If you quit, nothing is changed.',
+    restore: 'Restore backup', empty: 'Continue without restoring', quit: 'Quit'
+  },
+  spanish: {
+    unreadable: 'Platinum Path no ha podido leer tus datos',
+    unreadableDetail: (f) => `Puede que otro programa (un antivirus o una herramienta de sincronización, por ejemplo) esté usando este archivo:\n${f}\n\nNo se ha cambiado nada. La app se cerrará: espera un momento y vuelve a abrirla.`,
+    damaged: (lib, ach) => (lib && ach ? 'Los archivos de tu biblioteca y de tus logros están dañados' : lib ? 'El archivo de tu biblioteca está dañado' : 'El archivo de tus logros está dañado'),
+    found: (d, n) => `Hay una copia automática del ${d} (juegos: ${n}).`,
+    none: 'No se ha encontrado ninguna copia automática.',
+    key: 'Tendrás que volver a escribir tu API key de Steam.',
+    kept: 'Si continúas, el archivo dañado se conserva en la carpeta de datos. Si sales, no se cambia nada.',
+    restore: 'Restaurar copia', empty: 'Continuar sin restaurar', quit: 'Salir'
   }
 };
-
-/** Loads the library. False when it cannot be read and the player prefers to quit. */
-function openData() {
-  const spanish = /^es/i.test(app.getLocale());
-  const T = DATA_TEXT[spanish ? 'spanish' : 'english'];
-  for (;;) {
-    try {
-      data.init({ userData: app.getPath('userData'), safeStorage, locale: app.getLocale() });
-      break;
-    } catch (err) {
-      console.error('[data]', err);
-      const r = dialog.showMessageBoxSync({ type: 'error', title: 'Platinum Path', message: T.unreadable, detail: `${T.unreadableDetail}\n\n${err.file || err.message}`, buttons: [T.retry, T.quit], defaultId: 0, cancelId: 1 });
-      if (r !== 0) return false;
-    }
-  }
-  if (data.wasDamaged()) offerRestore(T, spanish ? 'es-ES' : 'en-GB');
-  return true;
+function dataText(language) {
+  return DATA_TEXT[language] || (/^es/i.test(app.getLocale()) ? DATA_TEXT.spanish : DATA_TEXT.english);
 }
 
-/** A data file was damaged: restore a backup before anything else runs. */
-function offerRestore(T, locale) {
-  const last = autoBackup.list()[0];
-  for (;;) {
-    const options = [
-      ...(last ? [[T.latest.replace('{d}', new Date(last.mtimeMs).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })), () => last.path]] : []),
-      [T.choose, () => (dialog.showOpenDialogSync({ title: 'Platinum Path', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }], defaultPath: autoBackup.folder() }) || [])[0]],
-      [T.without, null]
-    ];
-    const r = dialog.showMessageBoxSync({ type: 'warning', title: 'Platinum Path', message: T.damaged, detail: T.damagedDetail, buttons: options.map(o => o[0]), defaultId: 0, cancelId: options.length - 1, noLink: true });
-    const pick = (options[r] || [])[1];
-    if (!pick) return;
-    const file = pick();
-    if (!file) continue; // cancelled the file dialog: ask again
-    const parsed = readBackup(file);
-    if (parsed.ok) { parsed.apply(); return; }
-    dialog.showMessageBoxSync({ type: 'error', title: 'Platinum Path', message: T.bad });
-  }
+/** Asks what to do with a damaged file. Returns the backup to restore, null (go on without it) or false (quit). */
+function askDamaged({ library, achievements, backupDir, language }) {
+  const T = dataText(language);
+  const files = [...new Set([backupDir, autoBackup.defaultDir()].filter(Boolean))].flatMap(dir => autoBackup.list(dir))
+    .sort((a, b) => b.name.localeCompare(a.name));
+  const copy = data.firstUsableBackup(files.map(f => f.path));
+  const date = copy ? new Date(copy.json.exportedAt || fs.statSync(copy.file).mtimeMs).toLocaleString(T === DATA_TEXT.spanish ? 'es-ES' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const answers = copy ? ['restore', 'empty', 'quit'] : ['empty', 'quit'];
+  const i = dialog.showMessageBoxSync({
+    type: 'warning', title: 'Platinum Path', message: T.damaged(library, achievements),
+    detail: [copy ? T.found(date, copy.games) : T.none, library ? T.key : '', T.kept].filter(Boolean).join('\n\n'),
+    buttons: answers.map(a => T[a]), defaultId: copy ? 0 : 1, cancelId: answers.length - 1, noLink: true
+  });
+  return { restore: copy && copy.json, empty: null, quit: false }[answers[i]];
 }
 
-function readBackup(file) {
-  try { return data.parseBackup(JSON.parse(fs.readFileSync(file, 'utf-8'))); }
-  catch { return { ok: false, error: 'invalid_file' }; }
+/** Loads the data. False when the app must close without writing anything. */
+function loadData() {
+  try {
+    return data.init({ userData: app.getPath('userData'), safeStorage, locale: app.getLocale(), onDamaged: askDamaged });
+  } catch (err) {
+    if (err.kind !== 'store_unreadable') throw err;
+    console.error('[data]', err.message);
+    const T = dataText();
+    dialog.showMessageBoxSync({ type: 'error', title: 'Platinum Path', message: T.unreadable, detail: T.unreadableDetail(err.file), buttons: [T.quit], noLink: true });
+    return false;
+  }
 }
 
 // ---------- lifecycle ----------
 app.whenReady().then(() => {
   if (!gotLock) return;
   Menu.setApplicationMenu(null);
-  if (!openData()) { app.exit(1); return; }
+  if (!loadData()) { app.exit(1); return; } // exit() skips before-quit, which would save
   if (devMock) devMock.install({ steam, app });
   sync.configure({ emitter: send, notifier: notify });
   enrich.configure({ changed: (ids) => send('library:changed', { appids: ids }) });
@@ -451,14 +448,15 @@ handle('steam:searchStore', async (term) => {
 handle('achievements:get', async (appid, opts = {}) => {
   const g = data.getGame(appid);
   if (!g) return { ok: false, error: 'not_found' };
+  const canAsk = !!data.getApiKey() && !!data.getSettings().steamId && !g.noStats;
   // Refresh only if it has been a while, not every time the editor opens.
-  const stale = !g.achSyncedAt || Date.now() - g.achSyncedAt > 10 * 60000;
-  const refresh = !!((opts.refresh || stale) && data.getApiKey() && data.getSettings().steamId && !g.noStats);
-  // opts.local: what is stored, at once; `stale` tells the sheet to ask again for the rest.
-  if (refresh && !opts.local) {
-    try { await sync.syncGame(appid); } catch (err) { /* show local data */ }
+  const stale = canAsk && (!g.achSyncedAt || Date.now() - g.achSyncedAt > 10 * 60000);
+  // `local`: what is saved, at once. The sheet shows it first and asks Steam (if `stale`) afterwards.
+  let failed = false;
+  if (!opts.local && (stale || (opts.refresh && canAsk))) {
+    try { await sync.syncGame(appid); } catch (err) { failed = true; /* show local data */ }
   }
-  return { ok: true, stale: refresh, achievements: sync.achievementsForUI(appid), sets: sync.setsForUI(appid), changes: data.getChanges(appid), game: data.getGame(appid) };
+  return { ok: true, stale, failed, achievements: sync.achievementsForUI(appid), sets: sync.setsForUI(appid), changes: data.getChanges(appid), game: data.getGame(appid) };
 });
 
 handle('achievements:update', (appid, apiName, patch) => {
@@ -535,7 +533,9 @@ handle('backup:import', async (texts = {}) => {
     defaultPath: autoBackup.folder() // the automatic copies are the usual place to restore from
   });
   if (canceled || !filePaths || !filePaths[0]) return { ok: false, canceled: true };
-  const parsed = readBackup(filePaths[0]);
+  let parsed;
+  try { parsed = data.parseBackup(JSON.parse(fs.readFileSync(filePaths[0], 'utf-8'))); }
+  catch { return { ok: false, error: 'invalid_file' }; }
   if (!parsed.ok) return parsed;
 
   const current = Object.keys(data.getGames()).length;

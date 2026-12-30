@@ -8,6 +8,11 @@
     if (total <= 0) return 0;
     return Math.max(0, Math.min(100, (unlocked / total) * 100));
   }
+  /** The percentage as shown everywhere: rounded down, so 100 only appears when nothing is left. */
+  function pctInt(u, t) {
+    const total = Math.max(0, Number(t) || 0);
+    return total > 0 ? Math.min(100, Math.floor((Math.max(0, Number(u) || 0) * 100) / total)) : 0;
+  }
 
   /** Text for searching: lower case, no accents ("pokemon" finds "Pokémon"). */
   function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f™®©]/g, ''); }
@@ -518,7 +523,7 @@
       const g = byId.get(appid) || {};
       const u = inRange.find(x => Number(x.appid) === appid) || {};
       const total = Number(g.achTotal) || 0;
-      return { appid, name: g.name || u.game || `App ${appid}`, coverUrl: g.coverUrl || '', count, pct: total ? pct(g.achUnlocked, total) : null };
+      return { appid, name: g.name || u.game || `App ${appid}`, coverUrl: g.coverUrl || '', count, pct: total ? pctInt(g.achUnlocked, total) : null };
     });
 
     let bestMonth = null;
@@ -534,7 +539,7 @@
 
   const api = {
     stepFor, isMissable, isSuspect, pickNext, norm, isLost, platinums, platinumNumbers, isMilestone, nextMilestone, milestones, records, goalPace, leftDifficulty, hoursLeftGuess, nextPlatinums, stalled,
-    pct, hasValue, effectiveHours, hltbHours, hltbLeft, collectionsOf, allCollections, isDone, isAlmost, remaining, effectiveDifficulty, completedYear,
+    pct, pctInt, hasValue, effectiveHours, hltbHours, hltbLeft, collectionsOf, allCollections, isDone, isAlmost, remaining, effectiveDifficulty, completedYear,
     diffBucket, progBucket, gameGenres, allGenres, emptyFilters, activeFilterCount, query, summary,
     completedInYear, buildStats, dayKey, recapPeriods, buildRecap
   };

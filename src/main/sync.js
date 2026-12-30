@@ -19,9 +19,11 @@ const PCT_TTL = 3 * DAY;
 const STALE_GAME = DAY;
 const SETS_V = 2; // 2.1 also keeps what hidden achievements ask for: read once again for older data
 
+const PRIVATE_LIMIT = 3; // private games in a row before deciding that it is the whole profile
+
 let running = null;
-const noQueue = () => ({ only: new Set(), all: false, run: null });
-let queued = noQueue(); // what has to run after the current sync
+const addedMeanwhile = new Set(); // games added while a sync was running
+let languageMeanwhile = false;  // the language of the names was changed during a run
 let emit = () => {};
 let notify = () => {};
 let timer = null;
@@ -104,16 +106,48 @@ function syncGame(appid, opts = {}) {
   return p;
 }
 
+/** What the player wrote or marked while Steam was answering wins over what was read before. */
+function keepUserChanges(list, meta, current) {
+  for (const [apiName, now] of Object.entries(current.list || {})) {
+    const a = list[apiName];
+    if (!a || !now) continue;
+    a.userNote = now.userNote || '';
+    a.missable = !!now.missable;
+    a.excluded = !!now.excluded;
+    if (Array.isArray(now.tags)) a.tags = now.tags;
+  }
+  if (current.meta && current.meta.dlcNotOwned) meta.dlcNotOwned = current.meta.dlcNotOwned;
+}
+
+/**
+ * The "new achievements" notice of a finished game: how many arrived since it was at 100%, and
+ * which DLCs they may come from. `alert` is what this sync says: a new one, null (100% again) or nothing.
+ */
+function newAchNotice(game, alert, summary, list, meta) {
+  const open = game.newAchAlert;
+  if (alert === undefined && open) {
+    alert = { at: open.at, added: (Number(open.added) || 0) + Math.max(0, summary.achTotal - (Number(game.achTotal) || 0)) };
+  }
+  if (!alert) return alert;
+  // Only a DLC that is all new and has nothing unlocked: otherwise the player clearly has it.
+  const since = new Date(alert.at).toISOString();
+  const dlc = new Map();
+  for (const s of setProgress(list, meta)) {
+    if (!s.dlcAppId || !s.owned || !s.total) continue;
+    const isNew = !s.unlocked && Object.values(list).every(a => (Number(a.groupId) || 0) !== s.id || a.firstSeenAt >= since);
+    if (!isNew) dlc.set(s.dlcAppId, null);
+    else if (!dlc.has(s.dlcAppId)) dlc.set(s.dlcAppId, { appid: s.dlcAppId, name: s.name || '' });
+  }
+  return { ...alert, dlc: [...dlc.values()].filter(Boolean) };
+}
+
 async function doSyncGame(appid, { forceSchema = false } = {}) {
   const id = Number(appid);
-  const known = data.getGame(id);
-  if (!known) return null;
+  const game = data.getGame(id);
+  if (!game) return null;
   const cred = credentials();
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
-  const generation = data.getGeneration();
-  // The game can be removed, or a backup imported, while Steam answers: then there is nothing to save.
-  const gone = () => !data.getGame(id) || data.getGeneration() !== generation;
   const ach = data.getAchGame(id);
   const meta = { ...(ach.meta || {}) };
   const prevList = ach.list || {};
@@ -123,8 +157,8 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
 
   // 1) Player achievements (one call). Errors like 'auth'/'private' bubble up.
   const player = await steam.getPlayerAchievements({ key: cred.key, steamId: cred.steamId, appid: id, language: cred.language });
-  if (gone()) return null;
-  if (player.noStats && Number(known.achTotal) > 0) {
+  if (data.getGame(id) !== game) return null; // removed, or a backup was restored, while waiting
+  if (player.noStats && Number(game.achTotal) > 0) {
     // Steam sometimes says "no stats" for a game that does have achievements (outages, games
     // being updated). Never throw away progress we already have because of that.
     data.patchGame(id, { achSyncedAt: now, syncError: null });
@@ -144,12 +178,6 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
       schema = await steam.getSchema({ key: cred.key, appid: id, language: cred.language });
       meta.schemaAt = now;
       meta.lang = cred.language;
-      if (!schema.length) {
-        // Steam sometimes answers with an empty list for a game that has achievements. That is
-        // not "they were all removed": keep what we have and ask again tomorrow.
-        schema = null;
-        meta.schemaAt = now - SCHEMA_TTL + DAY;
-      }
     } catch (err) {
       if (err.kind === 'auth') throw err;
       schema = null; // keep local data
@@ -182,24 +210,27 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
     if (globalPct) meta.pctAt = now;
   }
 
-  // From here to patchGame nothing waits: the merge starts from what is stored now, so notes,
-  // tags or "I don't have this DLC" changed while Steam was answering are kept.
-  if (gone()) return null;
-  const cur = data.getAchGame(id);
-  if (cur.meta && cur.meta.dlcNotOwned) meta.dlcNotOwned = cur.meta.dlcNotOwned;
   const { list, changes } = mergeAchievements({
-    appid: id, prevList: cur.list || {}, schema, player: player.list, globalPct, nowIso,
-    firstSync: firstSync || !Object.keys(cur.list || {}).length, sets
+    appid: id, prevList, schema, player: player.list, globalPct, nowIso, firstSync, sets
   });
 
   normalizeIcons(list);
+  await downloadIcons(id, list);
+  // Nothing below waits: from here to the last write, nobody else can change the data.
+  if (data.getGame(id) !== game) {
+    if (!data.hasGame(id)) { try { fs.rmSync(data.achievementIconDir(id), { recursive: true, force: true }); } catch {} }
+    return null;
+  }
+  keepUserChanges(list, meta, data.getAchGame(id));
   data.setAchGame(id, { meta, list });
   data.pushChanges(changes);
 
   const summary = summarize(list, meta);
-  const game = data.getGame(id);
   const comp = completionUpdate(game, summary, now);
   const { justCompleted, justCompletedFirst, regained, ...compPatch } = comp;
+  const hadNotice = game.newAchAlert;
+  const notice = newAchNotice(game, compPatch.newAchAlert, summary, list, meta);
+  if (notice !== undefined) compPatch.newAchAlert = notice;
   // A finished game is no longer "playing", "100% target" or "on hold".
   if (justCompleted && game.status) compPatch.status = '';
   data.patchGame(id, {
@@ -210,11 +241,6 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
     playtimeAtSync: game.playtimeMinutes ?? null,
     syncError: null
   });
-
-  // Icons last, on the stored list: the first time they can take a while.
-  await downloadIcons(id, list);
-  if (gone()) return null;
-  data.saveAchievements();
 
   const newlyUnlocked = changes.filter(c => c.changeType === 'unlocked');
   // The rarest one goes in the notice, with its name (it is unlocked: no spoiler any more).
@@ -228,7 +254,7 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
     added: changes.filter(c => c.changeType === 'added').length,
     completed: justCompleted && !firstSync && !firstSets, // no celebrations for old data or new counting rules
     regained,
-    newAchAlert: !!compPatch.newAchAlert
+    newAchAlert: !!notice && notice.added > (hadNotice ? Number(hadNotice.added) || 0 : 0)
   };
 }
 
@@ -237,26 +263,27 @@ async function doSyncGame(appid, { forceSchema = false } = {}) {
  * @param {object} opts
  * @param {boolean} opts.force     refresh every game (manual "Sync now")
  * @param {number[]} opts.only     restrict to these appids (e.g. just added)
- *
- * While one is running, another request joins it, except those it would not cover (games just
- * added, a new language for the names): these run right after it.
  */
 function syncAll(opts = {}) {
-  if (!running) {
-    running = doSync(opts).finally(() => { running = null; });
+  if (running) {
+    for (const id of opts.only || []) addedMeanwhile.add(Number(id));
+    if (opts.reason === 'language') languageMeanwhile = true;
     return running;
   }
-  if (!opts.only && opts.reason !== 'language') return running;
-  if (opts.only) opts.only.forEach(id => queued.only.add(Number(id)));
-  else queued.all = true;
-  if (!queued.run) {
-    queued.run = running.catch(() => {}).then(() => {
-      const q = queued;
-      queued = noQueue();
-      return syncAll(q.all ? { force: true, reason: 'language' } : { only: [...q.only], reason: 'added' });
-    });
-  }
-  return queued.run;
+  running = doSync(opts)
+    .finally(() => { running = null; })
+    .then((res) => { syncMeanwhile(res); return res; });
+  return running;
+}
+
+/** Games added, or a language chosen, during the last run. If it failed they wait for the next one. */
+function syncMeanwhile(res) {
+  const language = languageMeanwhile;
+  languageMeanwhile = false;
+  const only = [...addedMeanwhile].filter(id => { const g = data.getGame(id); return g && !g.achSyncedAt; });
+  addedMeanwhile.clear();
+  if (res.ok && language) syncAll({ force: true, reason: 'language' }).catch(() => {}); // every game, the new ones too
+  else if (res.ok && only.length) syncAll({ only, reason: 'added' }).catch(() => {});
 }
 
 async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
@@ -308,6 +335,7 @@ async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
 
   const result = { ok: true, synced: 0, errors: 0, newlyUnlocked: 0, completed: [], newAch: [] };
   let fatal = null;
+  let privateInARow = 0;
   for (let i = 0; i < toSync.length; i++) {
     const id = toSync[i];
     const g = data.getGame(id);
@@ -315,6 +343,7 @@ async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
     try {
       const r = await syncGame(id);
       result.synced++;
+      privateInARow = 0;
       if (r) {
         result.newlyUnlocked += r.newlyUnlocked.length;
         if (r.completed) result.completed.push({ appid: r.appid, name: r.name });
@@ -323,9 +352,9 @@ async function doSync({ force = false, only = null, reason = 'manual' } = {}) {
     } catch (err) {
       result.errors++;
       data.patchGame(id, { syncError: err.kind || 'error' });
-      // 'private' is about this game only (the library itself was readable a moment ago):
-      // the rest go on. A wrong key or a rate limit would fail for all of them.
-      if (err.kind === 'auth' || err.kind === 'ratelimit') { fatal = err.kind; break; }
+      // One private game is only that game; several in a row are the profile.
+      privateInARow = err.kind === 'private' ? privateInARow + 1 : 0;
+      if (err.kind === 'auth' || err.kind === 'ratelimit' || privateInARow >= PRIVATE_LIMIT) { fatal = err.kind; break; }
     }
   }
 
@@ -400,6 +429,12 @@ function setDlcOwned(appid, dlcAppId, owned) {
   if (owned) notOwned.delete(dlc); else notOwned.add(dlc);
   meta.dlcNotOwned = [...notOwned];
   data.setAchGame(id, { ...ach, meta });
+  const game = data.getGame(id);
+  const notice = game.newAchAlert;
+  if (!owned && notice && (notice.dlc || []).some(d => d.appid === dlc)) {
+    const gone = game.achTotal - summarize(ach.list || {}, meta).achTotal;
+    data.patchGame(id, { newAchAlert: { ...notice, added: Math.max(1, notice.added - gone), dlc: notice.dlc.filter(d => d.appid !== dlc) } });
+  }
   return recompute(id, { countingChanged: true });
 }
 

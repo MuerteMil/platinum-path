@@ -32,7 +32,7 @@
     const p = L.pct(g.achUnlocked, g.achTotal);
     switch (key) {
       case 'game': return `<div class="lGame"><div class="lThumb">${PP.coverImg(g)}</div><div class="lName"><b>${escapeHtml(g.name || `App ${g.appid}`)}</b>${L.collectionsOf(g).length ? `<span class="chipsInline">${L.collectionsOf(g).map(c => `<span class="miniChip">${escapeHtml(c)}</span>`).join('')}</span>` : ''}</div></div>`;
-      case 'progress': return has ? `<div class="lProg"><div class="progress ${done ? 'full' : ''}"><i style="width:${p.toFixed(1)}%"></i></div><span>${p.toFixed(0)}%</span></div>` : `<span class="muted">${escapeHtml(g.noStats ? t('card.noAch') : '—')}</span>`;
+      case 'progress': return has ? `<div class="lProg"><div class="progress ${done ? 'full' : ''}"><i style="width:${p.toFixed(1)}%"></i></div><span>${L.pctInt(g.achUnlocked, g.achTotal)}%</span></div>` : `<span class="muted">${escapeHtml(g.noStats ? t('card.noAch') : '—')}</span>`;
       case 'ach': return has ? `${Number(g.achUnlocked) || 0}<span class="muted">/${Number(g.achTotal)}</span>` : '—';
       case 'no': return `<b class="goldNo">${fmtNum(PP.platinumNo(g.appid))}</b>`;
       case 'completed': return escapeHtml(PP.fmtDate(g.completedAtSec ? g.completedAtSec * 1000 : null, false));

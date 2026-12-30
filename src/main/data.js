@@ -54,14 +54,19 @@ let library = null;   // JsonStore
 let achStore = null;  // JsonStore
 let userDataDir = '';
 let initLocale = '';
-let generation = 0;   // goes up when a backup replaces everything (see sync.js)
 
-function init({ userData, safeStorage: ss, locale }) {
+/**
+ * Loads the data files. Throws ('store_unreadable') when one is there but cannot be read: nothing
+ * has been written then. When one is damaged, `onDamaged` decides before anything is written: it
+ * gets { library, achievements, backupDir, language } and returns the backup (JSON) to restore,
+ * null to start without that file, or false to stop (init returns false and writes nothing).
+ */
+function init({ userData, safeStorage: ss, locale, onDamaged }) {
   userDataDir = userData;
   initLocale = locale || '';
   safeStorage = ss || null;
   // Note: no schemaVersion default, so files from 1.x are detected as version 2.
-  library = new JsonStore(path.join(userData, 'library.json'), {
+  const lib = new JsonStore(path.join(userData, 'library.json'), {
     settings: { ...DEFAULT_SETTINGS },
     selectedAppIds: [],
     games: {},
@@ -69,21 +74,60 @@ function init({ userData, safeStorage: ss, locale }) {
     lastSync: 0,
     windowState: null
   });
-  achStore = new JsonStore(path.join(userData, 'achievements.json'), { games: {} }, { delay: 800 });
+  const ach = new JsonStore(path.join(userData, 'achievements.json'), { games: {} }, { delay: 800 });
+  const damaged = { library: lib.damaged !== null, achievements: ach.damaged !== null };
+  let backup = null;
+  if ((damaged.library || damaged.achievements) && onDamaged) {
+    const settings = lib.data.settings || {};
+    backup = onDamaged({
+      ...damaged,
+      backupDir: damaged.library ? backupDirFrom(lib.damaged) : String(settings.autoBackupDir || ''),
+      language: damaged.library ? '' : settings.language
+    });
+    if (backup === false) return false;
+  }
+  library = lib;
+  achStore = ach;
   migrate();
+  if (backup) restoreDamaged(backup, damaged);
+  return true;
 }
 
-/** True when a data file was damaged and the app started without (part of) it. */
-function wasDamaged() { return !!((library && library.damaged) || (achStore && achStore.damaged)); }
-function getGeneration() { return generation; }
-/** Achievements were changed in place (e.g. the path of a downloaded icon). */
-function saveAchievements() { achStore.save(); }
+/** The backup folder the player chose, read from the text of a damaged library.json. */
+function backupDirFrom(text) {
+  const m = /"autoBackupDir"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(String(text || ''));
+  try { return m ? JSON.parse(m[1]) : ''; } catch { return ''; }
+}
+
+/** The first usable backup of a list of files (newest first): { file, json, games } or null. */
+function firstUsableBackup(files) {
+  for (const file of files || []) {
+    try {
+      const json = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const parsed = parseBackup(json);
+      if (parsed.ok && parsed.summary.games) return { file, json, games: parsed.summary.games };
+    } catch {}
+  }
+  return null;
+}
+
+/** Restores only the damaged files, so the good one keeps its newer data. */
+function restoreDamaged(json, damaged) {
+  const parsed = parseBackup(json);
+  if (!parsed.ok) return;
+  parsed.apply(damaged);
+  // Same computer, so unlike in an import the backup folder is kept.
+  if (damaged.library && json.settings && json.settings.autoBackupDir) {
+    setSettings({ autoBackupDir: json.settings.autoBackupDir });
+    library.flush();
+  }
+}
 
 // ---------- migration ----------
 function migrate() {
   const d = library.data;
   const from = Number(d.schemaVersion) || 2;
-  const fresh = !fs.existsSync(library.file) || library.damaged; // damaged: a copy was already kept
+  const fresh = !fs.existsSync(library.file) || library.damaged !== null; // damaged: nothing to migrate
   if (fresh) {
     // First run: use the system language.
     d.settings = { ...d.settings, language: /^es/i.test(String(initLocale || '')) ? 'spanish' : 'english' };
@@ -587,7 +631,9 @@ function parseBackup(json) {
   return {
     ok: true,
     summary: { games: Object.keys(validGames).length },
-    apply() {
+    apply({ library: withLibrary = true, achievements: withAchievements = true } = {}) {
+      if (withAchievements) achStore.replaceAll({ games: convertedAch });
+      if (!withLibrary) { achStore.flush(); return; }
       const cur = getSettings();
       const nextSettings = { ...cur };
       // Keep the current API key; import other preferences.
@@ -602,7 +648,6 @@ function parseBackup(json) {
       }
       // Old backups may contain a plain API key: use it only if we have none.
       const legacyKey = (!getApiKey() && settings && settings.steamApiKey) ? String(settings.steamApiKey) : '';
-      generation++;
       const keepEnc = cur.steamApiKeyEnc, keepPlain = cur.steamApiKey;
       library.replaceAll({
         schemaVersion: SCHEMA_VERSION,
@@ -616,7 +661,6 @@ function parseBackup(json) {
         tierLists: sanitizeTierLists(json.tierLists),
         windowState: library.data.windowState
       });
-      achStore.replaceAll({ games: convertedAch });
       library.data.settings.steamApiKeyEnc = keepEnc || '';
       library.data.settings.steamApiKey = keepPlain || '';
       normalize();
@@ -634,7 +678,7 @@ function flushAll() {
 }
 
 module.exports = {
-  init, flushAll, wasDamaged, getGeneration, saveAchievements, MIN_SYNC_MINUTES,
+  init, flushAll, MIN_SYNC_MINUTES,
   getSettings, setSettings, publicSettings, getApiKey, setApiKey, canEncrypt, steamLanguage,
   getIgnored, setIgnored, ACH_TAGS,
   TIERS, getTierLists, setTierList, sanitizeTierLists,
@@ -644,7 +688,7 @@ module.exports = {
   pushChanges, getChanges,
   getLastSync, setLastSync, getWindowState, setWindowState, getProfile, setProfile,
   getLastAutoBackup, setLastAutoBackup, userDataPath, ACCENT_MODES, UI_SCALES, DEFAULT_SETTINGS,
-  exportPayload, parseBackup,
+  exportPayload, parseBackup, firstUsableBackup,
   // exposed for tests
   _convertLegacyAchGame: convertLegacyAchGame
 };

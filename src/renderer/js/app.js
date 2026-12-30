@@ -24,7 +24,7 @@
       if (miss) info += ` · <span class="npMiss">${PP.icon('alert')} ${escapeHtml(t('now.missable', { n: miss }))}</span>`;
     }
     box.innerHTML = `<span class="npDot"></span><b>${escapeHtml(t('now.playing'))}:</b> <span class="npName">${escapeHtml((g && g.name) || np.name)}</span>
-      ${g ? `<span class="muted">${info}</span><button class="btn small primary" type="button" data-np="open">${escapeHtml(t('now.open'))}</button>`
+      ${g ? `<span class="muted">${info}</span><button class="btn small" type="button" data-np="open">${escapeHtml(t('now.open'))}</button>`
           : `<span class="muted">${escapeHtml(t('now.notInLib'))}</span><button class="btn small" type="button" data-np="add">${escapeHtml(t('now.add'))}</button>`}`;
     box.hidden = false;
     updateStickyOffset();
@@ -116,6 +116,60 @@
     }, 600));
   }
 
+  // ---------- new achievements on finished games ----------
+  // Stays on top of every view until the player closes it or gets the 100% back.
+  const NEW_ACH_ROWS = 3;
+  let newAchAll = false;
+
+  function newAchRow(g) {
+    const a = g.newAchAlert;
+    const name = g.name || `App ${g.appid}`;
+    const dlc = a.dlc || [];
+    const from = dlc.map(d => d.name).filter(Boolean).join(', ');
+    return `<div class="newAchRow" data-appid="${Number(g.appid)}">
+      <span class="newAchText"><b>${escapeHtml(name)}</b> ${escapeHtml(t('newAch.count', { n: Number(a.added) || 1 }))}${from ? ` <span class="muted">DLC: ${escapeHtml(from)}</span>` : ''}</span>
+      <button class="btn small" type="button" data-newach="open">${escapeHtml(t('newAch.open'))}</button>
+      ${dlc.map(d => `<button class="btn small" type="button" data-newach="dlc" data-dlc="${Number(d.appid)}" title="${escapeHtml(t('newAch.noDlcHint'))}">${escapeHtml(dlc.length > 1 && d.name ? t('newAch.noDlcName', { d: d.name }) : t('newAch.noDlc'))}</button>`).join('')}
+      <button class="iconbtn" type="button" data-newach="close" title="${escapeHtml(t('newAch.close'))}" aria-label="${escapeHtml(`${t('newAch.close')}: ${name}`)}">${PP.icon('close')}</button>
+    </div>`;
+  }
+
+  function renderNewAch() {
+    const box = $('newAch');
+    const games = PP.state.library.filter(g => g.newAchAlert).sort((a, b) => (b.newAchAlert.at || 0) - (a.newAchAlert.at || 0));
+    box.hidden = !games.length;
+    if (!games.length) newAchAll = false;
+    const more = games.length - NEW_ACH_ROWS;
+    PP.setHTML(box, !games.length ? '' : `<div class="newAchHead">${PP.icon('alert')}<b>${escapeHtml(t('newAch.title', { n: games.length }))}</b>
+        ${games.length > 1 ? `<button class="btn small" type="button" data-newach="closeAll">${escapeHtml(t('newAch.closeAll'))}</button>` : ''}</div>
+      ${(newAchAll ? games : games.slice(0, NEW_ACH_ROWS)).map(newAchRow).join('')}
+      ${more > 0 ? `<button class="btn small" type="button" data-newach="more" aria-expanded="${newAchAll}">${escapeHtml(newAchAll ? t('plan.showLess') : t('plan.showMore', { n: more }))}</button>` : ''}`);
+  }
+
+  async function onNewAch(e) {
+    const b = e.target.closest('[data-newach]');
+    if (!b) return;
+    const act = b.dataset.newach;
+    const row = b.closest('[data-appid]');
+    const g = row && PP.gameById(row.dataset.appid);
+    if (act === 'open') { if (g) PP.openEditor(g.appid); return; }
+    if (act === 'more') newAchAll = !newAchAll;
+    else {
+      b.disabled = true;
+      if (act === 'dlc' && g) {
+        const res = await window.api.setDlcOwned(g.appid, Number(b.dataset.dlc), false);
+        if (res && res.ok) PP.toast(t(PP.logic.isDone(res.game) ? 'newAch.back' : 'newAch.dlcOff', { g: g.name }), 'ok', 7000);
+      }
+      const closed = act === 'closeAll' ? PP.state.library.filter(x => x.newAchAlert) : (act === 'close' && g ? [g] : []);
+      for (const x of closed) await window.api.updateGame({ appid: x.appid, newAchAlert: null });
+      await PP.refreshLibrary();
+      b.disabled = false; // still there if it did not work
+    }
+    PP.render();
+    const next = $('newAch').querySelector(act === 'more' ? '[data-newach="more"]' : 'button'); // keep the keyboard here
+    if (next) next.focus({ preventScroll: true });
+  }
+
   // ---------- update banner ----------
   function showUpdateBanner(st) {
     const b = $('banner');
@@ -185,6 +239,7 @@
       PP.savePrefs();
       PP.render();
     }));
+    $('newAch').addEventListener('click', onNewAch);
     $('nowPlaying').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-np]');
       const np = PP.state.nowPlaying;
@@ -341,6 +396,6 @@
     if (!PP.state.settings.hasApiKey || !PP.state.settings.steamId) PP.openWizard();
   }
 
-  Object.assign(PP, { runSync, showUpdateBanner, setView, openHub, goMode, openShortcuts, focusSearch });
+  Object.assign(PP, { renderNewAch, runSync, showUpdateBanner, setView, openHub, goMode, openShortcuts, focusSearch });
   document.addEventListener('DOMContentLoaded', init);
 })(window.PP);

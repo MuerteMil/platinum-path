@@ -1,6 +1,6 @@
 {
   "name": "platinum-path",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Steam achievement and 100% completion tracker: local, private, with sync, statistics, tier lists and a next-platinum planner",
   "author": "MuerteMil",
   "license": "MIT",
@@ -21,7 +21,7 @@
     "electron-updater": "^6.8.9"
   },
   "devDependencies": {
-    "electron": "^44.5.1",
+    "electron": "^44.13.3",
     "electron-builder": "^26.15.3"
   },
   "build": {
