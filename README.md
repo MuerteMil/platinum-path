@@ -8,6 +8,7 @@ It is built as a **100% local, offline-first tool**, giving you full control ove
 
 ## ✨ Features
 
+- **New in 2.2:** the game sheet opens at once, twice as many achievements on screen, a notice inside the app when a finished game gets new achievements, and safer data
 - **New in 2.1:** *Next platinum* (which 100% to go for, and why), yearly goal pace, numbered platinums, a full celebration, share image of a single platinum, records, guide links per achievement
 - **New in 2.0:** command palette (Ctrl+K), keyboard shortcuts, automatic daily backups, next target on every card, interface size and reduce transparency, tier list images in 16:9 and square
 - Import games from your Steam library (or add any game by name / AppID)
@@ -62,7 +63,8 @@ It is built as a **100% local, offline-first tool**, giving you full control ove
 ## 💾 Data & Privacy
 
 - All data is stored **locally on your computer** (Windows: `%APPDATA%\platinum-path`, Linux: `~/.config/platinum-path`; open it from the ⋯ menu)
-- No analytics, tracking, or external servers
+- No accounts, analytics or tracking, and no servers of our own
+- The app only connects to Steam (your games, achievements and covers), HowLongToBeat (completion times; you can turn it off in Settings) and GitHub (new versions)
 - You fully own your data
 
 ---
@@ -142,6 +144,7 @@ Está diseñada como una herramienta **100% local**, sin cuentas, sin suscripcio
 
 ## ✨ Funcionalidades
 
+- **Novedades de la 2.2:** la ficha se abre al instante, el doble de logros en pantalla, aviso dentro de la app cuando un juego terminado recibe logros nuevos y datos más protegidos
 - **Novedades de la 2.1:** *Próximo platino* (qué 100% te conviene y por qué), ritmo del objetivo anual, platinos numerados, celebración completa, imagen de un solo platino, récords y guías por logro
 - **Novedades de la 2.0:** paleta de comandos (Ctrl+K), atajos de teclado, copias de seguridad automáticas diarias, siguiente objetivo en cada tarjeta, tamaño de la interfaz y reducir transparencia, tier list en 16:9 y cuadrada
 - Importar juegos de tu biblioteca de Steam (o añadir cualquiera por nombre / AppID)
@@ -196,8 +199,8 @@ Está diseñada como una herramienta **100% local**, sin cuentas, sin suscripcio
 ## 💾 Datos y privacidad
 
 - Todos los datos se guardan **en tu propio ordenador** (Windows: `%APPDATA%\platinum-path`, Linux: `~/.config/platinum-path`; se abre desde el menú ⋯)
-- No se recopila ningún tipo de información
-- No hay servidores externos
+- Sin cuentas, sin estadísticas de uso ni rastreo, y sin servidores propios
+- La app solo se conecta a Steam (tus juegos, logros y portadas), HowLongToBeat (duraciones; se puede desactivar en Ajustes) y GitHub (versiones nuevas)
 
 ---
 

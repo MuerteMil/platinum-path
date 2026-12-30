@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.2.0
+
+Your data is safer, opening a game no longer waits for Steam, and a lot more fits on screen.
+
+### New
+- **Notice when a finished game gets new achievements**, inside the app: how many arrived, a button to see them, and it stays until you close it or get the 100% back. If they come from a DLC you do not have, "I do not own this DLC" gives you the 100% back at once.
+- **Easier first steps**: the game picker starts with your most played games and says why it is empty when it is. Adding your first games opens *Next platinum*.
+
+### Changed
+- **The game sheet opens at once** with what is saved, and asks Steam afterwards. The list updates by itself without losing your place, and waits if you are writing a note or picking tags. If Steam does not answer, it says so and how old the data is.
+- **Much more on screen**: 8 full game cards instead of 3 in a 1280×800 window, and 8 achievements instead of 4 in the game sheet. The header is lower and its buttons stay on one row in the smallest window.
+- **The solid colour is kept for the main action** of each view. The open section, tabs and toggles use a soft tone.
+- Percentages are the same everywhere and rounded down: 100% always means 100%.
+
+### Fixed
+- **A data file that cannot be read is never replaced by an empty one.** If it is damaged, the app offers to restore the latest backup.
+- Notes, tags, exclusions and DLC changed during a sync are kept.
+- One private game no longer stops the whole sync, and games added during a sync are synced right after it.
+- Achievements removed by Steam no longer come back later as "new", with repeated celebrations.
+- An empty answer from Steam no longer resets a game to 0/0.
+- Glass look: the tags chosen for an achievement stand out again. Classic look: "Play" in the game sheet has its colour back.
+
+### Security
+- Electron 44.13.3.
+
 ## 2.1.0
 
 A second full review, this time from a completionist's chair: which 100% to go for next, a celebration you cannot miss, and platinums that are numbered, dated and easy to share.
