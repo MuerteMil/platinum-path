@@ -4,6 +4,12 @@
 
 It is built as a **100% local, offline-first tool**, giving you full control over your data without subscriptions, accounts, or cloud dependencies.
 
+![Next platinum: which 100% to go for, and why](docs/next-platinum.jpg)
+
+![Library with the progress of each game](docs/library.jpg)
+
+*Screenshots with a demo library.*
+
 ---
 
 ## ✨ Features
@@ -139,6 +145,12 @@ PP_USER_DATA=./tmp-data PP_MOCK_STEAM=test/mockSteam.js npm start
 **Platinum Path** es una aplicación de escritorio local pensada para organizar tu biblioteca de juegos de Steam, con un enfoque especial en logros, completado al 100% y progreso personal.
 
 Está diseñada como una herramienta **100% local**, sin cuentas, sin suscripciones y sin depender de la nube.
+
+![Próximo platino: qué 100% te conviene y por qué](docs/next-platinum.jpg)
+
+![Biblioteca con el progreso de cada juego](docs/library.jpg)
+
+*Capturas con una biblioteca de demostración y la app en inglés.*
 
 ---
 
